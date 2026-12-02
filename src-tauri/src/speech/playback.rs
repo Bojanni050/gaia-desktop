@@ -89,6 +89,13 @@ enum Cmd {
     },
     /// Switches the output device (`None` = system default). Whatever is playing is cut off.
     Device(Option<String>),
+    /// Switches the output device like [`Cmd::Device`], and opens it at once so the choice can be
+    /// confirmed (or refused, with the reason) the moment it is made. The opened sink is kept, so
+    /// the next reply reuses it instead of opening the device a second time.
+    Select {
+        id: Option<String>,
+        checked: oneshot::Sender<Result<(), String>>,
+    },
 }
 
 /// The speakers/headphones Gaia's voice can be played through. `is_default` marks the system default.
@@ -108,19 +115,71 @@ pub fn list_output_devices() -> Vec<AudioDeviceInfo> {
 }
 
 /// Opens the chosen output device, or the system default when none is chosen or the chosen one is
-/// gone or will not open (a saved device that was unplugged must not silence Gaia).
-fn open_sink(wanted: Option<&str>) -> Result<MixerDeviceSink, rodio::DeviceSinkError> {
-    let chosen = wanted.and_then(|id| {
-        let device = cpal::default_host().device_by_id(&id.parse::<cpal::DeviceId>().ok()?)?;
-        DeviceSinkBuilder::from_device(device)
-            .ok()?
-            .open_sink_or_fallback()
-            .ok()
-    });
-    match chosen {
-        Some(sink) => Ok(sink),
-        None => DeviceSinkBuilder::open_default_sink(),
+/// gone (a saved device that was unplugged must not silence Gaia).
+///
+/// A device that is still there but will not open is *not* quietly exchanged for the default: that
+/// made a chosen device look like it worked while her voice came out of another set of speakers, and
+/// nothing anywhere said so. The failure travels back with the device's name, so the selection is
+/// refused (Settings) and a reply reports it instead of playing somewhere else.
+fn open_sink(wanted: Option<&str>) -> Result<MixerDeviceSink, String> {
+    let id = match wanted {
+        None => {
+            return DeviceSinkBuilder::open_default_sink().map_err(|e| format!("the system default: {e}"))
+        }
+        Some(id) => id,
+    };
+    let parsed = match id.parse::<cpal::DeviceId>() {
+        Ok(parsed) => parsed,
+        Err(e) => return Err(format!("device id \"{id}\" cannot be used: {e}")),
+    };
+    let device = match cpal::default_host().device_by_id(&parsed) {
+        Some(device) => device,
+        None => {
+            // Unplugged or its endpoint removed: the default device is what the person wants then.
+            eprintln!("gaia: output device \"{id}\" is gone — using the system default");
+            return DeviceSinkBuilder::open_default_sink()
+                .map_err(|e| format!("the system default: {e}"));
+        }
+    };
+    let name = device
+        .description()
+        .map(|description| description.name().to_string())
+        .unwrap_or_else(|_| id.to_string());
+    match open_device(&device) {
+        Ok(sink) => Ok(sink),
+        Err(e) => {
+            eprintln!("gaia: could not open output device \"{name}\" ({id}): {e}");
+            Err(format!("\"{name}\": {e}"))
+        }
     }
+}
+
+/// Opens `device` with its own mix format and, when the endpoint refuses that, with each format it
+/// reports as supported: some endpoints advertise a mix format the audio engine will not accept, and
+/// the one-format attempt used to be the end of it.
+fn open_device(device: &cpal::Device) -> Result<MixerDeviceSink, String> {
+    let mut last_error = match DeviceSinkBuilder::from_device(device.clone()) {
+        Ok(builder) => match builder.open_sink_or_fallback() {
+            Ok(sink) => return Ok(sink),
+            Err(e) => e.to_string(),
+        },
+        Err(e) => e.to_string(),
+    };
+    let configs = match device.supported_output_configs() {
+        Ok(configs) => configs,
+        Err(e) => return Err(format!("{last_error}; and no supported formats: {e}")),
+    };
+    for config in configs {
+        let opened = DeviceSinkBuilder::default()
+            .with_device(device.clone())
+            .with_supported_config(&config.with_max_sample_rate())
+            .open_stream();
+        match opened {
+            Ok(sink) => return Ok(sink),
+            Err(e) => last_error = e.to_string(),
+        }
+    }
+    Err(last_error)
 }
 
 /// Volume at `elapsed` into a linear fade from `from` to silence over `fade`.
@@ -442,6 +501,20 @@ impl PlaybackEngine {
     pub fn set_device(&self, id: Option<String>) {
         let _ = self.tx.send(Cmd::Device(id));
     }
+
+    /// Switches to the output device `id` (`None` = system default), opens it on the playback thread
+    /// and keeps it open. Resolves with the reason when the device will not open, so the choice is
+    /// refused where it is made instead of turning into silence (or the wrong speakers) later.
+    pub async fn select_device(&self, id: Option<String>) -> Result<(), String> {
+        let (checked, wait) = oneshot::channel();
+        if self.tx.send(Cmd::Select { id, checked }).is_err() {
+            return Err("playback thread is gone".into());
+        }
+        // No timeout: the thread answers as soon as the OS has said yes or no, and an opening device
+        // (Bluetooth, a sleeping DAC) can legitimately take a moment.
+        wait.await
+            .map_err(|_| "playback thread dropped the device check".to_string())?
+    }
 }
 
 /// The decoded reply as the echo canceller wants it: mono, 16 kHz, at the same loudness it is played
@@ -615,6 +688,38 @@ fn run(rx: mpsc::Receiver<Cmd>, volume: f32, muted: bool, render: SharedRender) 
                         }
                     }
                     sink = None;
+                }
+            }
+            Ok(Cmd::Select { id, checked }) => {
+                if id != device {
+                    device = id;
+                    if let Some(p) = current.take() {
+                        start_fade(p, 0, gain, &mut fading);
+                    }
+                    for f in fading.drain(..) {
+                        f.player.stop();
+                        if let Some(done) = f.done {
+                            let _ = done.send(PlayOutcome::Stopped);
+                        }
+                    }
+                    sink = None;
+                }
+                // Opened here, on the thread that plays, and kept: the settings panel learns whether
+                // the device works before it is saved, and the next reply does not open it again.
+                if sink.is_some() {
+                    let _ = checked.send(Ok(()));
+                } else {
+                    match open_sink(device.as_deref()) {
+                        Ok(mut s) => {
+                            s.log_on_drop(false);
+                            sink = Some(s);
+                            last_active = Instant::now();
+                            let _ = checked.send(Ok(()));
+                        }
+                        Err(e) => {
+                            let _ = checked.send(Err(e));
+                        }
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}

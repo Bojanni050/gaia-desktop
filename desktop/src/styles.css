@@ -837,6 +837,7 @@ body {
 .test-result { font-size: 0.86rem; color: var(--text-faint); font-family: var(--sans); }
 .test-online { color: #A9C79A; }
 .test-offline, .test-error { color: #C98B7A; }
+.field-error { color: #C98B7A; }
 .settings-actions { display: flex; gap: 10px; margin-top: 24px; }
 .settings-actions button, .settings-panel .field-row button {
   font-family: var(--sans); font-size: 0.94rem; padding: 9px 16px; cursor: pointer;
