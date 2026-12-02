@@ -35,15 +35,13 @@ overwrite the locked binary):
 There is **no** eslint, prettier, tsconfig or rustfmt/clippy config. Don't
 invent a lint step; the checks above are it.
 
-### Node ≥ 26 breaks the UI tests
+### Node 22+ and `localStorage`
 
-`npm test` fails 58 jsdom tests (`localStorage` is undefined) because Node 26
-defines a global `localStorage` that shadows jsdom's. CI uses Node 22. Locally,
-either use Node 22 or:
-
-```bash
-cd desktop && NODE_OPTIONS="--localstorage-file=$TEMP/gaia-ls" npm test
-```
+Node 22+ defines its own `localStorage` global (backed by `--localstorage-file`,
+`undefined` without it) and it shadows jsdom's, which failed 58 UI tests on
+Node 26. `desktop/src/test/setup.js` supplies an in-memory Storage when it is
+missing, so `npm test` is green on Node 18, 22 and 26 — no `NODE_OPTIONS`
+needed.
 
 ## Architecture rules
 

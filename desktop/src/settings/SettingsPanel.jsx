@@ -58,6 +58,10 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
   const [audio, setAudio] = useState(null);
   const voice = useVoiceStatus();
   const [outputDevices, setOutputDevices] = useState([]);
+  // Why the chosen output device was refused: the shell opens it on the playback thread when it is
+  // chosen, so a device that will not open is reported here instead of turning into silence (or
+  // her voice coming out of another set of speakers) at the next reply.
+  const [outputError, setOutputError] = useState(null);
   const refreshOutputs = () =>
     speechApi.listOutputDevices().then((d) => setOutputDevices(d || [])).catch(() => {});
   useEffect(() => {
@@ -491,8 +495,15 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
                   onFocus={refreshOutputs}
                   onChange={(e) => {
                     const id = e.target.value || null;
-                    patch({ audio: { ...settings.audio, outputDevice: id } });
-                    speechApi.selectOutputDevice(id).catch(() => {});
+                    setOutputError(null);
+                    speechApi
+                      .selectOutputDevice(id)
+                      .then(() => patch({ audio: { ...settings.audio, outputDevice: id } }))
+                      .catch((error) => {
+                        // Refused: the choice is not saved, so the dropdown keeps showing what
+                        // actually plays. The message names the device and what the OS said.
+                        setOutputError((error && error.message) || L.settingsOutputErr);
+                      });
                   }}
                 >
                   <option value="">{L.settingsMicDefault}</option>
@@ -503,6 +514,7 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
                   ))}
                 </select>
               </label>
+              {outputError && <p className="capability-line field-error">{outputError}</p>}
               <label className="field">
                 <span>{L.settingsVolume}</span>
                 <div className="volume-row">

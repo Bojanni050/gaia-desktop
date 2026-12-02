@@ -253,17 +253,22 @@ pub fn speech_list_output_devices() -> Vec<crate::audio::capture::AudioDeviceInf
     playback::list_output_devices()
 }
 
-/// Chooses the output device (`None` = system default), saves the choice and switches playback to it.
+/// Chooses the output device (`None` = system default), opens it, saves the choice and switches
+/// playback to it. A device that will not open is refused here — with the reason — instead of being
+/// swapped for the system default later, out of sight.
 #[tauri::command]
-pub fn speech_select_output_device(
+pub async fn speech_select_output_device(
     playback: tauri::State<'_, PlaybackEngine>,
     settings: tauri::State<'_, crate::settings::SettingsState>,
     id: Option<String>,
 ) -> Result<(), DesktopError> {
+    playback
+        .select_device(id.clone())
+        .await
+        .map_err(|e| DesktopError::Message(format!("could not open that output device: {e}")))?;
     settings
-        .update(|s| s.audio.output_device = id.clone())
+        .update(|s| s.audio.output_device = id)
         .map_err(DesktopError::Settings)?;
-    playback.set_device(id);
     Ok(())
 }
 
