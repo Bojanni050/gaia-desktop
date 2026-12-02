@@ -18,5 +18,8 @@ export default defineConfig({
     // tests ran under the default 'node' environment and threw
     // "document is not defined" in CI.
     environment: 'jsdom',
+    // Node 22+ has its own undefined `localStorage` global that shadows jsdom's; the setup file
+    // points it back at the test DOM's storage (see src/test/setup.js).
+    setupFiles: ['./src/test/setup.js'],
   },
 });
