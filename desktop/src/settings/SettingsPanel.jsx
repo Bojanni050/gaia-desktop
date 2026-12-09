@@ -7,7 +7,7 @@
  * soft "saved" state and quietly returns — never a jump or a flash.
  */
 import React, { useEffect, useState } from 'react';
-import { settingsApi, serverApi, audioApi, captureApi, mcpApi, voiceApi, speechApi } from '../server/api';
+import { settingsApi, serverApi, audioApi, captureApi, mcpApi, voiceApi, speechApi, pickFolders } from '../server/api';
 import { DESKTOP_COMMANDER_ID, withDesktopCommander } from './desktopCommander';
 import { setSpeechGain } from '../lib/speech';
 import { useVoiceStatus } from '../state/useVoiceStatus';
@@ -263,6 +263,30 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
   // entries never match anything, so an empty row cannot mean "allow everything".
   const lines = (text) => text.split('\n');
 
+  /**
+   * Adds folders the person picked in the native dialog. Picking beats typing:
+   * a typo silently means "allow nothing", which is how the allowed-folders
+   * list stayed empty. Windows paths are case-insensitive, so duplicates are
+   * matched that way rather than appended twice.
+   */
+  const addFolders = async () => {
+    let picked = [];
+    try {
+      picked = await pickFolders();
+    } catch (_) {
+      return; // No dialog available: the textarea still works.
+    }
+    const current = desktopSettings().allowedDirs || [];
+    const merged = [...current];
+    for (const dir of picked) {
+      const clean = String(dir || '').trim();
+      if (!clean) continue;
+      if (merged.some((entry) => String(entry || '').trim().toLowerCase() === clean.toLowerCase())) continue;
+      merged.push(clean);
+    }
+    if (merged.length !== current.length) patchDesktop({ allowedDirs: merged });
+  };
+
   const showTools = async (serverId) => {
     setToolsState({ loading: serverId, result: null, error: null });
     try {
@@ -429,9 +453,12 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
     );
   }
 
+  // No backdrop dismissal on purpose: the panel holds unsaved edits, and a
+  // click that landed next to the window used to throw them away. Sluiten is
+  // the way out; the overlay is a backdrop, not a button.
   return (
-    <div className="settings-overlay" onClick={onClose}>
-      <div className="settings-panel" onClick={(e) => e.stopPropagation()}>
+    <div className="settings-overlay">
+      <div className="settings-panel">
         <h2>{L.settingsTitle}</h2>
 
         <div className="settings-tabs" role="tablist">
@@ -762,6 +789,38 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
 
         {tab === 'tools' && (
           <>
+            {/* The master switch sits above the server tabs: it decides whether
+                Gaia may touch this computer at all, so it must not be hidden
+                behind whichever server tab happens to be open. Without it
+                nothing here reaches Gaia — not MCP servers either. */}
+            <section className="desktop-gate">
+              <h3>{L.settingsDesktop}</h3>
+              <p className="capability-line">{L.settingsDesktopHint}</p>
+              <label className="field field-toggle">
+                <input
+                  type="checkbox"
+                  checked={desktopSettings().enabled ?? false}
+                  onChange={(e) => patchDesktop({ enabled: e.target.checked })}
+                />
+                <span>{L.settingsDesktopEnabled}</span>
+              </label>
+              <label className="field">
+                <span>{L.settingsDesktopDirs}</span>
+                <textarea
+                  rows={3}
+                  value={(desktopSettings().allowedDirs || []).join('\n')}
+                  placeholder="C:\Users\jij\Documents"
+                  onChange={(e) => patchDesktop({ allowedDirs: lines(e.target.value) })}
+                />
+              </label>
+              <div className="field-row">
+                <button type="button" onClick={addFolders}>
+                  {L.settingsDesktopAddDir}
+                </button>
+                <span className="capability-line">{L.settingsDesktopDirsHint}</span>
+              </div>
+            </section>
+
             <div className="mcp-tabs" role="tablist">
               <button
                 role="tab"
@@ -791,43 +850,20 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
 
             {isDcSelected ? (
               <div className="settings-columns">
-                <div className="settings-col">
-                  <section>
-              <h3>{L.settingsDesktop}</h3>
-              <p className="capability-line">{L.settingsDesktopHint}</p>
-              <label className="field field-toggle">
-                <input
-                  type="checkbox"
-                  checked={desktopSettings().enabled ?? false}
-                  onChange={(e) => patchDesktop({ enabled: e.target.checked })}
-                />
-                <span>{L.settingsDesktopEnabled}</span>
-              </label>
-              <label className="field">
-                <span>{L.settingsDesktopDirs}</span>
-                <textarea
-                  rows={3}
-                  value={(desktopSettings().allowedDirs || []).join('\n')}
-                  placeholder="C:\Users\jij\Documents"
-                  onChange={(e) => patchDesktop({ allowedDirs: lines(e.target.value) })}
-                />
-              </label>
-              <label className="field">
-                <span>{L.settingsDesktopBlocked}</span>
-                <textarea
-                  rows={4}
-                  value={(desktopSettings().blockedCommands || []).join('\n')}
-                  onChange={(e) => patchDesktop({ blockedCommands: lines(e.target.value) })}
-                />
-              </label>
-            </section>
-                </div>
-
-                <div className="settings-col">
+                <div className="settings-col settings-col-narrow">
                   <section>
                     <h3>{L.settingsDesktopCommander}</h3>
                     <p className="capability-line">{L.settingsDesktopCommanderHint}</p>
                     {renderMcpServer(dcIndex, false)}
+                  </section>
+                  <section>
+                    <h3>{L.settingsDesktopBlocked}</h3>
+                    <p className="capability-line">{L.settingsDesktopBlockedHint}</p>
+                    <textarea
+                      rows={4}
+                      value={(desktopSettings().blockedCommands || []).join('\n')}
+                      onChange={(e) => patchDesktop({ blockedCommands: lines(e.target.value) })}
+                    />
                   </section>
                 </div>
               </div>

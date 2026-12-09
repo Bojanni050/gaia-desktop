@@ -288,6 +288,18 @@ export async function getSpeechInfo(request) {
 }
 
 /**
+ * Opens the native folder picker for the desktop permission list. Typing a
+ * Windows path by hand is where the allowed-folders field went wrong, so the
+ * person points at real folders instead. Returns `[]` when the picker was
+ * cancelled, so callers can treat that as "nothing changed".
+ */
+export async function pickFolders() {
+  const picked = await openDialog({ multiple: true, directory: true });
+  if (!picked) return [];
+  return Array.isArray(picked) ? picked : [picked];
+}
+
+/**
  * The file library. File bytes never cross the generic `server_request`
  * seam (JSON-only) — `library_upload_file`/`library_download_file` are
  * dedicated Rust commands that read/write local paths chosen through a

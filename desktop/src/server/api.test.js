@@ -6,7 +6,30 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args) => invoke(...args),
 }));
 
-import { mcpApi, speechApi, libraryApi, getSpeechInfo } from './api';
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
+
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { mcpApi, speechApi, libraryApi, getSpeechInfo, pickFolders } from './api';
+
+describe('pickFolders', () => {
+  beforeEach(() => openDialog.mockReset());
+
+  it('asks for folders, several at once', async () => {
+    openDialog.mockResolvedValue(['C:\\Users\\bo\\Documents']);
+    await pickFolders();
+    expect(openDialog).toHaveBeenCalledWith({ multiple: true, directory: true });
+  });
+
+  it('comes back empty when the person cancels', async () => {
+    openDialog.mockResolvedValue(null);
+    expect(await pickFolders()).toEqual([]);
+  });
+
+  it('treats a single picked folder as a list', async () => {
+    openDialog.mockResolvedValue('C:\\Users\\bo\\Projects');
+    expect(await pickFolders()).toEqual(['C:\\Users\\bo\\Projects']);
+  });
+});
 
 describe('mcpApi', () => {
   beforeEach(() => invoke.mockClear());

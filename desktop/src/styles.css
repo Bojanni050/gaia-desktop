@@ -910,6 +910,19 @@ body {
 .mcp-server .field-toggle { margin-bottom: 8px; }
 /* One tab per MCP server inside the Tools tab; "+" adds a server. */
 .settings-col-narrow { max-width: 620px; }
+
+/* The computer-wide gate above the server tabs. It applies to every server
+   below it, so it is its own quiet box rather than part of any single tab. */
+.desktop-gate {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 2px 16px 16px;
+  margin: 0 0 16px;
+}
+.desktop-gate h3 { margin-top: 14px; }
+.desktop-gate .field-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.desktop-gate .field-row .capability-line { flex: 1 1 240px; min-width: 0; margin: 0; }
 .mcp-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
 .settings-panel .mcp-tab {
   font-family: var(--sans); font-size: 0.9rem; padding: 6px 12px; cursor: pointer;
