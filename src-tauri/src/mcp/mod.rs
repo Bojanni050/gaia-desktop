@@ -7,16 +7,19 @@
 //! to run or what a result means; that cognition belongs to Gaia Cloud,
 //! reached through the ServerLink seam.
 //!
-//! Phase 1: configuration in settings, `tools/list` and `tools/call` over
-//! stdio. Remote transports and a persistent registry can follow behind
-//! the same commands without touching callers.
+//! Servers are configured in settings and reached two ways behind the same
+//! commands: a local process over stdio, or a remote endpoint over the
+//! Streamable HTTP transport. A persistent registry can follow behind the
+//! same commands without touching callers.
 
 pub mod client;
 pub mod config;
+pub mod http;
 pub mod search;
 
 pub use client::StdioClient;
 pub use config::{McpServerConfig, McpSettings};
+pub use http::HttpClient;
 
 use serde_json::Value;
 
@@ -61,39 +64,55 @@ pub struct McpTestResult {
 
 /// Test a server config as typed in the settings form — deliberately the
 /// unsaved draft, not the stored row — by connecting, reading `serverInfo`
-/// and `tools/list`, then terminating.
+/// and `tools/list`, then terminating. A filled-in URL makes it a remote
+/// endpoint; otherwise the command is launched locally.
 #[tauri::command]
 pub async fn mcp_test_server(
     command: String,
     args: Vec<String>,
+    url: String,
+    headers: Vec<String>,
 ) -> Result<McpTestResult, DesktopError> {
     let config = McpServerConfig {
         enabled: true,
         command,
         args,
+        url,
+        headers,
         ..Default::default()
     };
     if !config.is_runnable() {
-        return Err(DesktopError::Message("MCP server has no command".to_string()));
+        return Err(DesktopError::Message(
+            "MCP server has neither a command nor a url".to_string(),
+        ));
     }
-    // Blocking spawn + stdio reads must not stall the async runtime.
-    tauri::async_runtime::spawn_blocking(move || -> Result<McpTestResult, McpError> {
-        let mut client = StdioClient::connect(&config)?;
-        let info = client.server_info();
-        let text = |key: &str| {
-            info.get(key)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-        };
-        let (name, version) = (text("name"), text("version"));
-        let tool_count = client.list_tools()?.len();
-        Ok(McpTestResult { name, version, tool_count })
-    })
-    .await
-    .map_err(|e| DesktopError::Message(e.to_string()))?
-    .map_err(DesktopError::from)
+    let (info, tool_count) = if config.is_http() {
+        let mut remote = HttpClient::connect(&config).await?;
+        let info = remote.server_info().clone();
+        let tools = remote.list_tools().await?;
+        remote.close().await;
+        (info, tools.len())
+    } else {
+        // Blocking spawn + stdio reads must not stall the async runtime.
+        tauri::async_runtime::spawn_blocking(move || -> Result<(Value, usize), McpError> {
+            let mut client = StdioClient::connect(&config)?;
+            let info = client.server_info().clone();
+            let tool_count = client.list_tools()?.len();
+            Ok((info, tool_count))
+        })
+        .await
+        .map_err(|e| DesktopError::Message(e.to_string()))?
+        .map_err(DesktopError::from)?
+    };
+    let text = |key: &str| {
+        info.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let (name, version) = (text("name"), text("version"));
+    Ok(McpTestResult { name, version, tool_count })
 }
 
 /// Find a runnable server config by id. Blank or disabled rows are treated
@@ -111,7 +130,7 @@ fn find_runnable(
         })
 }
 
-/// List the tools a configured MCP server offers. Purely technical: spawn,
+/// List the tools a configured MCP server offers. Purely technical: connect,
 /// initialize, `tools/list`, relay verbatim, terminate.
 #[tauri::command]
 pub async fn mcp_list_tools(
@@ -119,8 +138,19 @@ pub async fn mcp_list_tools(
     server_id: String,
 ) -> Result<McpToolsResult, DesktopError> {
     let config = find_runnable(&settings, &server_id)?;
-    let mut client = StdioClient::connect(&config)?;
-    let tools = client.list_tools()?;
+    if config.is_http() {
+        let mut remote = HttpClient::connect(&config).await?;
+        let tools = remote.list_tools().await?;
+        remote.close().await;
+        return Ok(McpToolsResult { server_id, tools });
+    }
+    let tools = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<Value>, McpError> {
+        let mut client = StdioClient::connect(&config)?;
+        client.list_tools()
+    })
+    .await
+    .map_err(|e| DesktopError::Message(e.to_string()))?
+    .map_err(DesktopError::from)?;
     Ok(McpToolsResult { server_id, tools })
 }
 
@@ -135,6 +165,12 @@ pub async fn mcp_call_tool(
     arguments: Value,
 ) -> Result<Value, DesktopError> {
     let config = find_runnable(&settings, &server_id)?;
+    if config.is_http() {
+        let mut remote = HttpClient::connect(&config).await?;
+        let result = remote.call_tool(&tool, arguments).await;
+        remote.close().await;
+        return result.map_err(DesktopError::from);
+    }
     // A search is a session on the server, and each call here is a fresh process: it has to be
     // started and followed in this one connection or its results are lost (see `search`).
     tauri::async_runtime::spawn_blocking(move || -> Result<Value, McpError> {

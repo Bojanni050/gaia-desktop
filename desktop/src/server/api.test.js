@@ -17,6 +17,17 @@ describe('mcpApi', () => {
     expect(invoke).toHaveBeenCalledWith('mcp_list_tools', { serverId: 's1' });
   });
 
+  it('tests a draft server through mcp_test_server, url and headers included', async () => {
+    invoke.mockResolvedValue({ name: 'strato', version: '1.0', toolCount: 2 });
+    await mcpApi.testServer('', [], 'https://host:8444/mcp', ['Authorization: Bearer x']);
+    expect(invoke).toHaveBeenCalledWith('mcp_test_server', {
+      command: '',
+      args: [],
+      url: 'https://host:8444/mcp',
+      headers: ['Authorization: Bearer x'],
+    });
+  });
+
   it('calls a tool through mcp_call_tool, arguments passed verbatim', async () => {
     invoke.mockResolvedValue({ content: [] });
     await mcpApi.callTool('s1', 'echo', { message: 'hallo' });

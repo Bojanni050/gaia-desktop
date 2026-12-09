@@ -118,7 +118,9 @@ export const desktopApi = {
 
 export const mcpApi = {
   listTools: (serverId) => invoke('mcp_list_tools', { serverId }),
-  testServer: (command, args) => invoke('mcp_test_server', { command, args }),
+  // A filled-in url tests the remote endpoint; an empty one tests the local command.
+  testServer: (command, args, url, headers) =>
+    invoke('mcp_test_server', { command, args, url, headers }),
   callTool: (serverId, tool, arguments_) =>
     invoke('mcp_call_tool', { serverId, tool, arguments: arguments_ }),
 };

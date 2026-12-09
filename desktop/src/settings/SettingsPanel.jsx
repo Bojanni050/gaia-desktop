@@ -242,7 +242,7 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
     );
   const addMcpServer = () => {
     const id = `mcp-${Date.now()}`;
-    setMcpServers([...mcpServers(), { id, enabled: true, command: '', args: [] }]);
+    setMcpServers([...mcpServers(), { id, enabled: true, command: '', args: [], url: '', headers: [] }]);
     setMcpSel(id);
   };
   const removeMcpServer = (index) => {
@@ -279,7 +279,12 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
     const server = mcpServers()[index];
     setTestState({ loading: server.id, serverId: server.id, result: null, error: false });
     try {
-      const result = await mcpApi.testServer(server.command || '', server.args || []);
+      const result = await mcpApi.testServer(
+        server.command || '',
+        server.args || [],
+        server.url || '',
+        server.headers || [],
+      );
       if (result.name && !(server.name || '').trim()) patchMcpServer(index, { name: result.name });
       setTestState({ loading: null, serverId: server.id, result, error: false });
     } catch (_) {
@@ -341,6 +346,24 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
             />
           </label>
           <label className="field">
+            <span>{L.settingsMcpUrl}</span>
+            <input
+              type="text"
+              value={server.url || ''}
+              placeholder="https://strato.example.ts.net:8444/mcp"
+              onChange={(e) => patchMcpServer(index, { url: e.target.value })}
+            />
+          </label>
+          <label className="field">
+            <span>{L.settingsMcpHeaders}</span>
+            <textarea
+              rows={2}
+              value={(server.headers || []).join('\n')}
+              placeholder="Authorization: Bearer …"
+              onChange={(e) => patchMcpServer(index, { headers: e.target.value.split('\n') })}
+            />
+          </label>
+          <label className="field">
             <span>{L.settingsMcpCommand}</span>
             <input
               type="text"
@@ -365,7 +388,9 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
           <div className="field-row">
             <button
               onClick={() => testServer(index)}
-              disabled={!(server.command || '').trim() || testState.loading === server.id}
+              disabled={
+                !(server.url || server.command || '').trim() || testState.loading === server.id
+              }
             >
               {testState.loading === server.id ? L.settingsMcpTesting : L.settingsMcpTest}
             </button>
@@ -747,7 +772,7 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
                     className={`mcp-tab${index === mcpSelectedIndex ? ' active' : ''}${server.enabled === false ? ' off' : ''}`}
                     onClick={() => setMcpSel(server.id)}
                   >
-                    {server.name || server.command || L.settingsMcpNewServer}
+                    {server.name || server.command || server.url || L.settingsMcpNewServer}
                   </button>
                 ),
               )}
