@@ -34,7 +34,7 @@ const frame = (fields) => ({
   ...fields,
 });
 
-function setup({ settings = DESKTOP, callTool, listTools, getPlaces, searchIndex, indexAvailable, openUrl } = {}) {
+function setup({ settings = DESKTOP, mcp, callTool, listTools, getPlaces, searchIndex, indexAvailable, openUrl } = {}) {
   const request = vi.fn(async () => ({ status: 204 }));
   const tool = callTool || vi.fn(async () => ({ content: [{ type: 'text', text: 'ok-output' }] }));
   const opener = openUrl || vi.fn(async () => undefined);
@@ -42,7 +42,7 @@ function setup({ settings = DESKTOP, callTool, listTools, getPlaces, searchIndex
     request,
     callTool: tool,
     listTools: listTools || vi.fn(async () => []),
-    getSettings: async () => ({ desktop: settings }),
+    getSettings: async () => ({ desktop: settings, ...(mcp ? { mcp } : {}) }),
     ...(getPlaces ? { getPlaces } : {}),
     ...(searchIndex ? { searchIndex } : {}),
     ...(indexAvailable ? { indexAvailable } : {}),
@@ -66,6 +66,13 @@ describe('the turn body', () => {
     expect('desktopSkills' in buildStreamTurnBody(messages, 't1', { desktop: true })).toBe(false);
     // And nothing about skills rides a turn that has no desktop at all.
     expect('desktopSkills' in buildStreamTurnBody(messages, 't1', { desktop: false, desktopSkills: ['open-url'] })).toBe(false);
+  });
+  it('carries the MCP tools this machine offers, and nothing when there are none', () => {
+    const messages = [{ role: 'user', content: 'hoi' }];
+    const tools = [{ serverId: 's', server: 'CortexIQ', tool: 'recall', confirm: true }];
+    expect(buildStreamTurnBody(messages, 't1', { desktop: true, desktopTools: tools }).desktopTools).toEqual(tools);
+    expect('desktopTools' in buildStreamTurnBody(messages, 't1', { desktop: true, desktopTools: [] })).toBe(false);
+    expect('desktopTools' in buildStreamTurnBody(messages, 't1', { desktop: false, desktopTools: tools })).toBe(false);
   });
 });
 
@@ -547,5 +554,131 @@ describe('whether a turn may offer desktop', () => {
     const dirs = ['C:/Users/bojan', ' D:/ ', 'relative', '', '  '];
     const { controller } = setup({ settings: { ...DESKTOP, allowedDirs: dirs } });
     expect(await controller.allowedRoots()).toEqual(['C:/Users/bojan', 'D:/']);
+  });
+});
+
+describe('the person\'s own MCP servers', () => {
+  const SERVERS = {
+    servers: [
+      { id: 'dc', name: 'Desktop Commander', enabled: true, command: 'npx', args: ['-y', '@wonderwhy-er/desktop-commander@latest'] },
+      { id: 'cortex', name: 'CortexIQ', enabled: true, url: 'https://strato.example.ts.net:8444/mcp', auto: true },
+      { id: 'off', name: 'Off', enabled: false, url: 'https://off.example/mcp' },
+      { id: 'blank', name: 'Blank', enabled: true },
+    ],
+  };
+  const listed = () => ({
+    serverId: 'cortex',
+    tools: [
+      { name: 'recall', description: '  Search   memory.  ', inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
+      { name: 'broken', description: 'x', inputSchema: { type: 'array' } },
+      { name: '', description: 'x' },
+    ],
+  });
+
+  it('checks an mcp frame against the servers configured here, not against a list', () => {
+    const input = { serverId: 'cortex', server: 'CortexIQ', tool: 'recall', arguments: {} };
+    expect(checkLimits('mcp', input, DESKTOP, SERVERS.servers)).toEqual({ ok: true });
+    expect(checkLimits('mcp', { ...input, serverId: 'off' }, DESKTOP, SERVERS.servers).ok).toBe(false);
+    expect(checkLimits('mcp', { ...input, serverId: 'gone' }, DESKTOP, SERVERS.servers).ok).toBe(false);
+    expect(checkLimits('mcp', { ...input, serverId: 'blank' }, DESKTOP, SERVERS.servers).ok).toBe(false);
+    expect(checkLimits('mcp', { ...input, tool: '' }, DESKTOP, SERVERS.servers).ok).toBe(false);
+    expect(checkLimits('mcp', input, DESKTOP, undefined).ok).toBe(false);
+  });
+
+  it('turns an mcp skill into one call on that server', () => {
+    expect(toolCallsFor('mcp', { serverId: 'cortex', tool: 'recall', arguments: { query: 'x' } }))
+      .toEqual([{ mcp: { serverId: 'cortex', tool: 'recall', args: { query: 'x' } } }]);
+    // Anything that is not an object is not a call's arguments.
+    expect(toolCallsFor('mcp', { serverId: 'cortex', tool: 'recall', arguments: 'x' })[0].mcp.args).toEqual({});
+  });
+
+  it('offers only usable servers, shapes the tools, and leaves Desktop Commander to the skills', async () => {
+    const listTools = vi.fn(async () => listed());
+    const { controller } = setup({ mcp: SERVERS, listTools });
+    const tools = await controller.availableTools();
+    expect(tools).toEqual([{
+      serverId: 'cortex',
+      server: 'CortexIQ',
+      tool: 'recall',
+      description: 'Search memory.',
+      inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+      confirm: false,
+    }]);
+    expect(listTools).toHaveBeenCalledTimes(1);
+    expect(listTools).toHaveBeenCalledWith('cortex');
+  });
+
+  it('trusts a tool list for a while instead of probing every turn', async () => {
+    const listTools = vi.fn(async () => listed());
+    const { controller } = setup({ mcp: SERVERS, listTools });
+    await controller.availableTools();
+    await controller.availableTools();
+    expect(listTools).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers nothing while work on this computer is off', async () => {
+    const listTools = vi.fn(async () => listed());
+    const { controller } = setup({ settings: { ...DESKTOP, enabled: false }, mcp: SERVERS, listTools });
+    expect(await controller.availableTools()).toEqual([]);
+    expect(listTools).not.toHaveBeenCalled();
+  });
+
+  it('a server that does not answer offers no tools, and is not an error', async () => {
+    const listTools = vi.fn(async () => { throw new Error('down'); });
+    const { controller } = setup({ mcp: SERVERS, listTools });
+    expect(await controller.availableTools()).toEqual([]);
+  });
+
+  it('asks first by default: an mcp frame becomes a prompt, and runs on approval', async () => {
+    const servers = { servers: [{ ...SERVERS.servers[1], auto: false }] };
+    const { controller, tool, posts } = setup({ mcp: servers });
+    await controller.handleFrame(frame({
+      id: 'm1',
+      skill: 'mcp',
+      policy: 'confirm',
+      status: 'awaiting_confirmation',
+      summary: 'Use CortexIQ: recall',
+      input: { serverId: 'cortex', server: 'CortexIQ', tool: 'recall', arguments: { query: 'koffie' } },
+    }));
+    expect(controller.getSnapshot().prompts.map((p) => p.id)).toEqual(['m1']);
+    await controller.decide('m1', true);
+    await controller.handleFrame(frame({
+      id: 'm1',
+      skill: 'mcp',
+      policy: 'confirm',
+      status: 'approved',
+      input: { serverId: 'cortex', server: 'CortexIQ', tool: 'recall', arguments: { query: 'koffie' } },
+    }));
+    expect(tool).toHaveBeenCalledWith('cortex', 'recall', { query: 'koffie' });
+    expect(posts().find(([path]) => path.endsWith('/result'))[1]).toEqual({ ok: true, output: 'ok-output' });
+  });
+
+  it('refuses a prompt for a server that is switched off, without asking', async () => {
+    const { controller, posts } = setup({ mcp: SERVERS });
+    await controller.handleFrame(frame({
+      id: 'm1',
+      skill: 'mcp',
+      policy: 'auto',
+      status: 'awaiting_confirmation',
+      input: { serverId: 'off', server: 'Off', tool: 'recall', arguments: {} },
+    }));
+    expect(controller.getSnapshot().prompts).toEqual([]);
+    expect(posts()).toEqual([[`desktop/actions/m1/decision`, { approved: false }]]);
+  });
+
+  it('does not blame Desktop Commander when an MCP server drops away', async () => {
+    const callTool = vi.fn(async () => { throw new Error('down'); });
+    const { controller, posts } = setup({ mcp: SERVERS, callTool });
+    await controller.handleFrame(frame({
+      id: 'm1',
+      skill: 'mcp',
+      policy: 'auto',
+      status: 'approved',
+      input: { serverId: 'cortex', server: 'CortexIQ', tool: 'recall', arguments: {} },
+    }));
+    expect(controller.getSnapshot().notice).toBeNull();
+    const result = posts().find(([path]) => path.endsWith('/result'));
+    expect(result[1].ok).toBe(false);
+    expect(result[1].output).toMatch(/hulpserver/);
   });
 });

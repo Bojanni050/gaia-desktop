@@ -242,7 +242,7 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
     );
   const addMcpServer = () => {
     const id = `mcp-${Date.now()}`;
-    setMcpServers([...mcpServers(), { id, enabled: true, command: '', args: [], url: '', headers: [] }]);
+    setMcpServers([...mcpServers(), { id, enabled: true, command: '', args: [], url: '', headers: [], auto: false }]);
     setMcpSel(id);
   };
   const removeMcpServer = (index) => {
@@ -335,6 +335,14 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
               onChange={(e) => patchMcpServer(index, { enabled: e.target.checked })}
             />
             <span>{L.settingsMcpEnabled}</span>
+          </label>
+          <label className="field field-toggle">
+            <input
+              type="checkbox"
+              checked={server.auto === true}
+              onChange={(e) => patchMcpServer(index, { auto: e.target.checked })}
+            />
+            <span>{L.settingsMcpAuto}</span>
           </label>
           <label className="field">
             <span>{L.settingsMcpName}</span>

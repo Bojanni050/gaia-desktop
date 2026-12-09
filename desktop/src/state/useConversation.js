@@ -170,7 +170,14 @@ export function useConversation(server, desktop) {
         try {
           desktopSkills = desktop ? await desktop.availableSkills() : [];
         } catch (_) { /* unavailable */ }
-        const canDesktop = desktopSkills.length > 0;
+        // The person's own MCP servers are the second source of desktop work: their tools are
+        // announced per turn, because only this machine knows what they offer. A server that does
+        // not answer simply offers nothing; the turn goes ahead with what does work.
+        let desktopTools = [];
+        try {
+          desktopTools = desktop ? await desktop.availableTools() : [];
+        } catch (_) { /* unavailable */ }
+        const canDesktop = desktopSkills.length > 0 || desktopTools.length > 0;
         if (turn.cancelled) return;
         let desktopRoots = [];
         let desktopPlaces = {};
@@ -183,7 +190,7 @@ export function useConversation(server, desktop) {
             desktopIndex = await desktop.isIndexAvailable();
           }
         } catch (_) { /* she then just does not know the folders */ }
-        const body = buildStreamTurnBody(history, threadId, { desktop: canDesktop, desktopSkills, desktopRoots, desktopPlaces, desktopIndex });
+        const body = buildStreamTurnBody(history, threadId, { desktop: canDesktop, desktopSkills, desktopTools, desktopRoots, desktopPlaces, desktopIndex });
         const fullReply = await server.streamTurn(body, (delta) => {
           // Deltas already on their way when the turn was cancelled are dropped.
           if (turn.cancelled) return;

@@ -21,6 +21,20 @@ function InputDetail({ skill, input }) {
       </>
     );
   }
+  if (skill === 'mcp') {
+    // Which server and which tool matter as much as the arguments: the same verb name can mean
+    // something else on the next server.
+    const server = String(input.server ?? '');
+    const tool = String(input.tool ?? '');
+    return (
+      <>
+        <pre className="research-command">{`${server} · ${tool}`}</pre>
+        <pre className="research-command desktop-content">
+          {JSON.stringify(input.arguments ?? {}, null, 2)}
+        </pre>
+      </>
+    );
+  }
   return <pre className="research-command">{JSON.stringify(input, null, 2)}</pre>;
 }
 

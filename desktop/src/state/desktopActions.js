@@ -1,5 +1,6 @@
 /**
- * Desktop actions — Gaia working on this computer, through Desktop Commander.
+ * Desktop actions — Gaia working on this computer, through Desktop Commander
+ * and the person's own MCP servers.
  *
  * Gaia Cloud executes nothing here. It announces an action on the open turn
  * (a `desktop` frame, the same family as `memory` and `step`), holds the tool
@@ -10,17 +11,29 @@
  *   approved               → run it locally now (never before)
  *   denied/expired/…       → the prompt goes away
  *
+ * The five skills are the one capability with a fixed shape. An MCP tool is
+ * not: the person's servers decide at runtime what they offer, so `mcp` frames
+ * are checked against the servers configured HERE, not against a list.
+ *
  * What lives here is deliberately plain: policy is the server's (the client may
  * ask for MORE confirmation, never less), and the limits — allowed folders and
  * a command blocklist — are the person's own, set in Settings. Output from the
  * computer is data; it is sent back as such and never acted on.
  */
 
+import { DESKTOP_COMMANDER_ID } from '../settings/desktopCommander.js';
+
 /** What the server's own cap is; we clip first so we never send more than it keeps. */
 export const MAX_OUTPUT_CHARS = 8000;
 
 const TERMINAL = new Set(['denied', 'expired', 'completed', 'failed']);
-const KNOWN_SKILLS = new Set(['file-read', 'file-search', 'file-write', 'run-command', 'open-url']);
+const KNOWN_SKILLS = new Set(['file-read', 'file-search', 'file-write', 'run-command', 'open-url', 'mcp']);
+
+// How much of the person's MCP servers we hand the server per turn. The server caps again; these
+// keep one talkative server from turning every turn's prompt into a catalogue.
+const MAX_MCP_TOOLS = 25;
+const MAX_MCP_DESCRIPTION = 400;
+const MAX_MCP_SCHEMA_CHARS = 6000;
 
 // How long an availability probe is trusted, so a turn does not start Desktop
 // Commander every time. A failure is remembered for a shorter while.
@@ -130,11 +143,28 @@ export function openableUrl(value) {
  * Whether this device's own limits allow an action. `{ ok: true }` or
  * `{ ok: false, reason }` with a short reason for Gaia (and the person).
  * An unknown skill is never allowed: there is nothing to run.
+ *
+ * `mcpServers` is only consulted for `mcp`: that skill's whole meaning is "one
+ * tool on a server configured here", so a server that is gone, disabled or
+ * blank is refused even when the model remembers it from an earlier turn.
  */
-export function checkLimits(skill, input, desktopSettings) {
+export function checkLimits(skill, input, desktopSettings, mcpServers) {
   const settings = desktopSettings || {};
   const i = input && typeof input === 'object' ? input : {};
   if (!KNOWN_SKILLS.has(skill)) return { ok: false, reason: `Onbekende vaardigheid: ${skill}` };
+  if (skill === 'mcp') {
+    const serverId = typeof i.serverId === 'string' ? i.serverId : '';
+    const server = (Array.isArray(mcpServers) ? mcpServers : []).find((s) => s && s.id === serverId);
+    if (!server || server.enabled !== true) {
+      return { ok: false, reason: 'Die hulpserver staat niet (meer) aan op deze computer.' };
+    }
+    const runnable = String(server.command || '').trim() || String(server.url || '').trim();
+    if (!runnable) return { ok: false, reason: 'Die hulpserver heeft geen opdracht of adres.' };
+    if (typeof i.tool !== 'string' || !i.tool.trim()) {
+      return { ok: false, reason: 'Er is geen hulpgereedschap opgegeven.' };
+    }
+    return { ok: true };
+  }
   if (skill === 'open-url') {
     // No folder involved, so the allowed folders do not apply: this opens a page in
     // the browser the person already uses.
@@ -247,6 +277,10 @@ export function toolCallsFor(skill, input) {
     case 'open-url':
       // Not Desktop Commander: the app opens it itself, with the person's default browser.
       return [{ native: 'open-url', args: { url: openableUrl(i.url) } }];
+    case 'mcp': {
+      const args = i.arguments && typeof i.arguments === 'object' && !Array.isArray(i.arguments) ? i.arguments : {};
+      return [{ mcp: { serverId: i.serverId, tool: i.tool, args } }];
+    }
     default:
       return [];
   }
@@ -355,25 +389,42 @@ export function createDesktopActions({
 
     let settings;
     try {
-      settings = (await getSettings())?.desktop || {};
+      settings = await getSettings();
     } catch (_) {
       return finish(false, 'De instellingen van deze computer waren niet te lezen.');
     }
+    const desktopSettings = settings?.desktop || {};
+    const servers = settings?.mcp?.servers;
     // The limits are checked again at the moment of running, whatever was checked at the prompt.
-    const limits = checkLimits(skill, input, settings);
+    const limits = checkLimits(skill, input, desktopSettings, servers);
     if (!limits.ok) return finish(false, limits.reason);
     const calls = toolCallsFor(skill, input);
     if (calls.length === 0) return finish(false, 'Er viel niets uit te voeren met deze invoer.');
-    // Only the skills that run here need Desktop Commander; opening a web address does not.
-    const needsCommander = calls.some((call) => !call.native);
-    if (!settings.enabled || (needsCommander && !settings.serverId)) {
+    // Only the skills that run here need Desktop Commander; opening a web address and an MCP
+    // tool on some other server do not.
+    const needsCommander = calls.some((call) => !call.native && !call.mcp);
+    if (!desktopSettings.enabled || (needsCommander && !desktopSettings.serverId)) {
       return finish(false, 'Werken op deze computer staat uit.');
     }
 
     try {
       const outputs = [];
-      for (const { tool, args, transform, native } of calls) {
+      for (const { tool, args, transform, native, mcp } of calls) {
         if (run.aborted) return finish(false, 'Afgebroken.');
+        if (mcp) {
+          // One tool on one of the person's own servers. The server is looked up again above, so a
+          // server removed mid-turn cannot be called with a stale id.
+          let result;
+          try {
+            result = await withTimeout(callTool(mcp.serverId, mcp.tool, mcp.args), CALL_TIMEOUT_MS);
+          } catch (_) {
+            return finish(false, 'Die hulpserver antwoordt niet.');
+          }
+          const { text, isError } = readToolResult(result);
+          if (isError) return finish(false, text || 'Het hulpgereedschap mislukte.');
+          outputs.push(text);
+          continue;
+        }
         if (native === 'open-url') {
           // The app's own capability: no tool server, no "not reachable" notice.
           try {
@@ -392,10 +443,10 @@ export function createDesktopActions({
           } catch (_) {
             return finish(false, INDEX_UNAVAILABLE);
           }
-          outputs.push(indexResultText(paths, settings.allowedDirs, args.path));
+          outputs.push(indexResultText(paths, desktopSettings.allowedDirs, args.path));
           continue;
         }
-        const result = await withTimeout(callTool(settings.serverId, tool, args), CALL_TIMEOUT_MS);
+        const result = await withTimeout(callTool(desktopSettings.serverId, tool, args), CALL_TIMEOUT_MS);
         const { text, isError } = readToolResult(result);
         if (isError) return finish(false, text || 'De actie mislukte.');
         outputs.push(transform ? transform(text) : text);
@@ -429,9 +480,9 @@ export function createDesktopActions({
       if (known) return; // the prompt is already up, or already answered
       let settings = {};
       try {
-        settings = (await getSettings())?.desktop || {};
+        settings = await getSettings();
       } catch (_) { /* no settings: nothing is allowed */ }
-      const limits = checkLimits(action.skill, action.input, settings);
+      const limits = checkLimits(action.skill, action.input, settings?.desktop, settings?.mcp?.servers);
       if (!limits.ok) {
         // Outside the person's own limits: no prompt, no second question. A refusal is the
         // only thing the server can be told for an action that was never approved.
@@ -511,9 +562,133 @@ export function createDesktopActions({
     return [...files, 'open-url'];
   }
 
-  /** Whether this turn may offer `desktop` at all: at least one skill is really available. */
+  /** Whether this turn may offer `desktop` at all: at least one skill or one MCP tool is really available. */
   async function isAvailable() {
-    return (await availableSkills()).length > 0;
+    return (await availableSkills()).length > 0 || (await availableTools()).length > 0;
+  }
+
+  // --- the person's own MCP servers -----------------------------------------
+
+  // serverId → { fingerprint, ok, at, tools }. A tool list is trusted for the same window as a
+  // probe: long enough that a conversation does not spawn every server, short enough that a server
+  // added or edited in Settings shows up without a restart.
+  const toolCache = new Map();
+
+  /** The servers whose tools we may offer: on, usable, and not the one the skills already use. */
+  function offerableServers(settings) {
+    const servers = Array.isArray(settings?.mcp?.servers) ? settings.mcp.servers : [];
+    const desktopServerId = settings?.desktop?.serverId;
+    return servers.filter((server) => {
+      if (!server || typeof server.id !== 'string' || !server.id) return false;
+      if (server.enabled !== true) return false;
+      if (server.id === DESKTOP_COMMANDER_ID || server.id === desktopServerId) return false;
+      return Boolean(String(server.command || '').trim() || String(server.url || '').trim());
+    });
+  }
+
+  /**
+   * What the cache entry is keyed on: everything about the row that could change what the server
+   * answers. Headers are deliberately left out — a changed token fails the listing, and the short
+   * failure window retries on its own.
+   */
+  function fingerprintOf(server) {
+    return JSON.stringify([server.id, server.command || '', server.args || [], server.url || '', server.auto === true]);
+  }
+
+  /** A one-line description, bounded: a server's own prose is not a place to hide a prompt. */
+  function cleanDescription(value) {
+    if (typeof value !== 'string') return '';
+    return value
+      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_MCP_DESCRIPTION);
+  }
+
+  /**
+   * The tool's JSON schema, or null when it cannot be used as a function schema. The same rule as
+   * the server's (`desktopBroker.cleanSchema`): anything that is not an object schema is dropped
+   * rather than guessed at, because a tool the model cannot call correctly is worse than none.
+   */
+  function usableSchema(schema) {
+    if (schema === undefined || schema === null) return { type: 'object', properties: {} };
+    if (typeof schema !== 'object' || Array.isArray(schema)) return null;
+    if (schema.type !== 'object') return null;
+    let json;
+    try {
+      json = JSON.stringify(schema);
+    } catch (_) {
+      return null;
+    }
+    if (!json || json.length > MAX_MCP_SCHEMA_CHARS) return null;
+    const properties = schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties)
+      ? schema.properties
+      : {};
+    return { ...schema, type: 'object', properties };
+  }
+
+  /** One server's tools, in the wire shape, or [] when it does not answer. */
+  async function toolsFor(server) {
+    const fingerprint = fingerprintOf(server);
+    const cached = toolCache.get(server.id);
+    if (cached && cached.fingerprint === fingerprint && now() - cached.at < (cached.ok ? PROBE_OK_MS : PROBE_FAIL_MS)) {
+      return cached.tools;
+    }
+    let tools = [];
+    let ok = false;
+    try {
+      const listed = await withTimeout(listTools(server.id), 15000);
+      const rows = Array.isArray(listed?.tools) ? listed.tools : [];
+      const serverName = String(server.name || '').trim() || String(server.url || server.command || server.id);
+      for (const row of rows) {
+        if (tools.length >= MAX_MCP_TOOLS) break;
+        if (!row || typeof row.name !== 'string' || !row.name.trim()) continue;
+        const inputSchema = usableSchema(row.inputSchema);
+        if (!inputSchema) continue;
+        tools.push({
+          serverId: server.id,
+          server: serverName,
+          tool: row.name,
+          description: cleanDescription(row.description),
+          inputSchema,
+          // The person's own switch, per server. Anything other than a true is "ask first".
+          confirm: server.auto !== true,
+        });
+      }
+      ok = true;
+    } catch (_) {
+      tools = [];
+    }
+    toolCache.set(server.id, { fingerprint, ok, at: now(), tools });
+    return tools;
+  }
+
+  /**
+   * The MCP tools this machine offers Gaia this turn, in the shape `desktopTools` carries.
+   *
+   * Only servers the person switched on, minus the one the five skills already go through, and
+   * only while "work on this computer" itself is on — the same master switch, because this is the
+   * same permission wearing a different hat. Bounded overall so a talkative server cannot fill the
+   * turn's prompt; the server caps the list again on its side.
+   * @returns {Promise<Array<{serverId, server, tool, description, inputSchema, confirm}>>}
+   */
+  async function availableTools() {
+    let settings;
+    try {
+      settings = await getSettings();
+    } catch (_) {
+      return [];
+    }
+    if (!settings?.desktop?.enabled) return [];
+    const out = [];
+    for (const server of offerableServers(settings)) {
+      if (out.length >= MAX_MCP_TOOLS) break;
+      for (const tool of await toolsFor(server)) {
+        if (out.length >= MAX_MCP_TOOLS) break;
+        out.push(tool);
+      }
+    }
+    return out;
   }
 
   /** Whether Desktop Commander answers for this server, cached so a turn does not probe every time. */
@@ -584,6 +759,8 @@ export function createDesktopActions({
     abortAll,
     isAvailable,
     availableSkills,
+    availableTools,
+    usableSchema,
     allowedRoots,
     knownPlaces,
     isIndexAvailable,

@@ -31,6 +31,9 @@ pub struct McpServerConfig {
     /// Extra HTTP headers for the remote endpoint, one `Name: value` per
     /// entry. Kept as typed so the settings form round-trips verbatim.
     pub headers: Vec<String>,
+    /// The person's own switch: let Gaia call this server's tools without
+    /// asking first. Off by default — every call is confirmed unless this is on.
+    pub auto: bool,
 }
 
 impl McpServerConfig {
@@ -63,6 +66,16 @@ mod tests {
         assert!(base().is_runnable());
         assert!(!{ let mut s = base(); s.enabled = false; s }.is_runnable());
         assert!(!{ let mut s = base(); s.command = "  ".to_string(); s }.is_runnable());
+    }
+
+    #[test]
+    fn a_row_without_auto_still_loads_and_auto_round_trips() {
+        // Settings files written before the switch existed must keep working, and default to asking.
+        let old: McpServerConfig =
+            serde_json::from_str(r#"{"id":"s","enabled":true,"command":"npx"}"#).unwrap();
+        assert!(!old.auto);
+        let json = serde_json::to_string(&McpServerConfig { auto: true, ..old }).unwrap();
+        assert!(json.contains("\"auto\":true"));
     }
 
     #[test]

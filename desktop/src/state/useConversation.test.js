@@ -426,11 +426,13 @@ describe('interrupting a turn', () => {
 });
 
 describe('desktop actions on a turn', () => {
-  const fakeDesktop = (skills) => ({
+  const fakeDesktop = (skills, tools = []) => ({
     // What the machine can really carry out: the page opener always, file work only with a working
     // Desktop Commander. A bare `true` in these tests means "everything".
     availableSkills: vi.fn(async () => (Array.isArray(skills) ? skills : skills ? ['file-read', 'file-search', 'file-write', 'run-command', 'open-url'] : [])),
-    isAvailable: vi.fn(async () => Boolean(skills)),
+    // Tools from the person's own MCP servers, announced per turn.
+    availableTools: vi.fn(async () => tools),
+    isAvailable: vi.fn(async () => Boolean(skills) || tools.length > 0),
     handleFrame: vi.fn(),
     abortAll: vi.fn(),
     allowedRoots: vi.fn(async () => ['C:\\Users\\bo\\Documents']),
@@ -466,6 +468,20 @@ describe('desktop actions on a turn', () => {
       await result.current.send('hoi');
     });
     expect('desktop' in server.streamTurn.mock.calls[0][0]).toBe(false);
+  });
+
+  it('offers desktop for an MCP server alone, and carries its tools', async () => {
+    const tools = [{ serverId: 'cortex', server: 'CortexIQ', tool: 'recall', description: 'Search memory.', inputSchema: { type: 'object', properties: {} }, confirm: true }];
+    const server = { streamTurn: vi.fn(async (body, onDelta) => { onDelta({ content: 'Hoi.' }); return 'Hoi.'; }) };
+    const { result } = renderHook(() => useConversation(server, fakeDesktop(false, tools)));
+    await act(async () => {
+      await result.current.send('wat weet je nog?');
+    });
+    const body = server.streamTurn.mock.calls[0][0];
+    expect(body.desktop).toBe(true);
+    expect(body.desktopTools).toEqual(tools);
+    // No skill can run, so nothing pretends otherwise.
+    expect('desktopSkills' in body).toBe(false);
   });
 });
 

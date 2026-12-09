@@ -52,7 +52,7 @@ export function buildTurnRequest(messages, conversationId) {
  * into the prompt the way the non-streaming path does (gaia-api/src/
  * server.js); a pre-existing gap shared with Web, not introduced here.
  */
-export function buildStreamTurnBody(messages, conversationId, { desktop = false, desktopSkills = [], desktopRoots = [], desktopPlaces = {}, desktopIndex = false } = {}) {
+export function buildStreamTurnBody(messages, conversationId, { desktop = false, desktopSkills = [], desktopTools = [], desktopRoots = [], desktopPlaces = {}, desktopIndex = false } = {}) {
   const body = buildTurnBody(messages, conversationId);
   // Declares that this client can carry out actions on this computer, and which ones. Left off
   // entirely otherwise: the server then never offers the tool.
@@ -62,6 +62,9 @@ export function buildStreamTurnBody(messages, conversationId, { desktop = false,
     // Desktop Commander). The server narrows its tool to this list, so Gaia is never offered a skill
     // that would fail here. Absent means "all of them", which is what older builds send.
     if (Array.isArray(desktopSkills) && desktopSkills.length > 0) body.desktopSkills = desktopSkills;
+    // The tools the person's own MCP servers offer, as this machine sees them right now. The server
+    // turns each into its own tool and owns the names and the confirmation policy.
+    if (Array.isArray(desktopTools) && desktopTools.length > 0) body.desktopTools = desktopTools;
     // Where she may look, so she can find things herself instead of asking for paths.
     if (Array.isArray(desktopRoots) && desktopRoots.length > 0) body.desktopRoots = desktopRoots;
     // Where the person's Desktop, Documents and Downloads really are, so she starts in the right place.
