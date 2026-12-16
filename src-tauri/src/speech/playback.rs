@@ -877,6 +877,50 @@ mod tests {
         assert!((total as i32 - expected as i32).abs() <= 4, "{total} vs {expected}");
     }
 
+    /// A reply that fades while it is spoken is either sent that way or made that way here. This pins
+    /// the second half: a long reply of one constant level, taken through the same chain a streamed
+    /// reply takes (wire bytes, `StreamSource`, player, mixer with its resampling), comes out at one
+    /// level from its first seconds to its last.
+    #[test]
+    fn a_long_streamed_reply_keeps_its_level_from_start_to_end() {
+        const SECONDS: usize = 180;
+        let pcm: Vec<u8> = (0..24_000 * SECONDS)
+            .map(|i| ((i as f32 * 240.0 * std::f32::consts::TAU / 24_000.0).sin() * 8_000.0) as i16)
+            .flat_map(i16::to_le_bytes)
+            .collect();
+        let queue = Arc::new(StreamQueue::new());
+        let mut decoder = crate::speech::stream::Pcm16::new(1);
+        // An odd size, so samples are split across chunks the way the network splits them.
+        for chunk in pcm.chunks(4_801) {
+            let mut samples = Vec::new();
+            decoder.push(chunk, &mut samples);
+            queue.push(&samples);
+        }
+        queue.finish();
+
+        let rate = 48_000usize;
+        let (mixer, mut output) = rodio::mixer::mixer(
+            ChannelCount::new(1).expect("one channel"),
+            SampleRate::new(rate as u32).expect("a sample rate"),
+        );
+        let player = Player::connect_new(&mixer);
+        let (report, _) = recording_report();
+        player.append(StreamSource::new(queue, 24_000, report));
+
+        // The first and last second are left out: the player may start a few samples late.
+        let heard: Vec<f32> = output.by_ref().take(rate * (SECONDS - 1)).collect();
+        assert_eq!(heard.len(), rate * (SECONDS - 1));
+        let expected_db = 20.0 * (8_000.0f32 / 32_768.0 / std::f32::consts::SQRT_2).log10();
+        for (second, window) in heard.chunks_exact(rate).enumerate().skip(1) {
+            let mean_square = window.iter().map(|s| f64::from(s * s)).sum::<f64>() / rate as f64;
+            let db = 10.0 * mean_square.log10() as f32;
+            assert!(
+                (db - expected_db).abs() < 0.3,
+                "second {second}: {db:.2} dBFS, the reply was sent at {expected_db:.2}"
+            );
+        }
+    }
+
     #[test]
     fn the_queue_hands_out_no_more_than_it_was_asked_for() {
         let queue = StreamQueue::new();

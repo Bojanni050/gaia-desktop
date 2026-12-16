@@ -520,3 +520,9 @@
 - Findings: een open vraag of hypothese was zonder context niet te beantwoorden.
 - Conclusions: gaia-api levert een additief veld basis; de kaart toont het direct onder de stelling, niet achter Meer, met "waarschijnlijk" als de match alleen op tijd berust.
 - Actions: desktop/src/cognition/EpistemicReviewCard.jsx (Basis-blok), EpistemicReviewCard.test.jsx (3 tests), desktop/src/lib/lexicon.js (nl + en), desktop/src/styles.css; 372 tests en vite build groen; validated.
+
+## 2026-12-16 (Zachter wordende stem: de app uitgesloten)
+
+- Findings: Bo meldt opnieuw dat Gaia's stem zachter wordt, vooral bij lange antwoorden. Dit is het patroon van 13-16 november (Mistral verliest niveau binnen één lange synthese, toen al zichtbaar in `-source.wav`). De tegenmaatregel in Gaia-Cloud (`GAIA_TTS_SEGMENT`) staat sinds 19 november standaard uit, omdat de fade die dag niet meer gemeten werd. Of de huidige bron weer zakt is vandaag **niet** gemeten: de toegang tot Contabo werd geblokkeerd.
+- Conclusions: Vóór er iets aan de server verandert, is de desktophelft van de vraag lokaal hard te maken. Een streamend antwoord gaat door `Pcm16`, `StreamSource`, een rodio-`Player` en de mixer (met resampling naar het apparaat); geen van die stappen hoort een tijdsafhankelijke gain te hebben, en dat is zonder speakers te testen. Er is geen compensatie of normalisatie in de app gebouwd: die zou een fout van de bron maskeren.
+- Actions: `src-tauri/src/speech/playback.rs` (test `a_long_streamed_reply_keeps_its_level_from_start_to_end`: 180 s constante toon door de hele keten, elke seconde binnen 0,3 dB van het verzonden niveau). Geen wijziging aan productiecode. Open: bron meten (`GAIA_SPEECH_DUMP` + `py scripts/speech-dump-report.py`, `python` is op deze machine stuk) en bij een fade `GAIA_TTS_SEGMENT=on`; let dan op `SEGMENT_MAX_CHARS = 600`, dat is ongeveer 36 s audio en niet de 12 s uit het commentaar. validated: `cargo test --lib` 222 groen, vitest 372 groen.
