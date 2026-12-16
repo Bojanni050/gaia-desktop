@@ -532,3 +532,9 @@
 - Findings: Met Bo's akkoord gemeten op Contabo, via de live `POST /speech/stream` (Mistral `voxtral-mini-tts-3-0`, `GAIA_TTS_SEGMENT` uit), twee teksten van ~1650 tekens / ~100 s, elk twee keer. RMS van de spraak per 5 s: de fade is terug en wisselvallig. Engels run 1 zakte van -23,4 naar -40,3 dBFS (17 dB) en sprong op het laatst terug naar -24; Nederlands run 1 van -22,7 naar -29,7 (7 dB); de tweede runs bleven grotendeels tussen -21 en -26.
 - Conclusions: Zelfde provider-eigenschap als 13-16 november; de meting van 19 november (vlak) was geen blijvend bewijs, een of twee vlakke runs zeggen hier weinig. Dezelfde teksten door een losse `createMistralTts` met `segment: true` in de container (live service ongemoeid) bleven alle vier tot het einde grofweg tussen -21 en -27 dBFS, op het korte restvenster van het slot na. De fix is dus `GAIA_TTS_SEGMENT=on` in Gaia-Cloud; de desktop hoeft niet opnieuw gebouwd.
 - Actions: alleen metingen en deze entry; geen code, config of deploy gewijzigd. Het aanzetten van de vlag ligt bij Bo. validated: 4 runs zonder en 4 runs met segmentatie.
+
+## 2026-12-16 (Zachter wordende stem: segmentatie aan)
+
+- Findings: De meting hierboven wees naar `GAIA_TTS_SEGMENT=on` als fix; Bo gaf akkoord om het aan te zetten.
+- Conclusions: Alleen de vlag, in de `.env` van gaia-api (blijft staan bij deploys), geen nieuwe default in code: dat is de terugweg waarvoor de schakelaar gemaakt is. Terugdraaien: regel op `off` en `docker compose up -d gaia-api`.
+- Actions: Contabo `/root/gaia/services/gaia-api/.env` (`GAIA_TTS_SEGMENT=on`), alleen container `gaia-api` opnieuw aangemaakt. validated: via de live `/speech/stream` drie antwoorden van 90-110 s (2x EN, 1x NL); spraak tot het einde tussen -20 en -28 dBFS zonder dalende lijn (het laatste venster bevat 0,3 s spraak en telt niet). Niet beluisterd door de agent.
