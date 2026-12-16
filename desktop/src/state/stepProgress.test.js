@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { stepProgressLabel } from './stepProgress';
+import { describe, it, expect, afterEach } from 'vitest';
+import { activityLabel, stepProgressLabel } from './stepProgress';
+import { LANGUAGES } from '../lib/lexicon';
 
 /**
  * The server's `step` frame is a fact (position, step type, status); this
@@ -46,5 +47,40 @@ describe('stepProgressLabel', () => {
     expect(stepProgressLabel(undefined)).toBeNull();
     expect(stepProgressLabel({})).toBeNull();
     expect(stepProgressLabel({ type: 'retrieval' })).toBeNull();
+  });
+});
+
+describe('activityLabel', () => {
+  afterEach(() => localStorage.removeItem('gaia.lang'));
+
+  const activity = (kind) => ({ type: 'activity', activity: kind, status: 'start' });
+
+  it('says she is thinking until the server reports something more specific', () => {
+    expect(activityLabel(null)).toBe('Gaia denkt na…');
+  });
+
+  it('says what a running tool call amounts to, in the chosen language', () => {
+    expect(activityLabel(activity('web'))).toBe('Gaia zoekt op het web…');
+    expect(activityLabel(activity('recall'))).toBe('Gaia zoekt in haar geheugen…');
+    expect(activityLabel(activity('computer'))).toBe('Gaia werkt op je computer…');
+    localStorage.setItem('gaia.lang', 'en');
+    expect(activityLabel(activity('web'))).toBe('Gaia is searching the web…');
+  });
+
+  it('has words in both languages for every kind the server sends', () => {
+    for (const lang of ['nl', 'en']) {
+      for (const key of ['Thinking', 'Web', 'Recall', 'Remember', 'Forget', 'Conversation', 'Page', 'Computer', 'Tool']) {
+        expect(LANGUAGES[lang]['activity' + key], lang + ' ' + key).toBeTruthy();
+      }
+    }
+  });
+
+  it('never shows an activity it does not know by its raw name', () => {
+    expect(activityLabel(activity('mcp_cortexiq_recall'))).toBe('Gaia denkt na…');
+    expect(activityLabel(activity('toString'))).toBe('Gaia denkt na…');
+  });
+
+  it('still renders a plan step', () => {
+    expect(activityLabel({ index: 1, total: 2, type: 'retrieval' })).toBe('Step 1 of 2 - searching...');
   });
 });

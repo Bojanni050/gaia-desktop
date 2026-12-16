@@ -5,7 +5,7 @@ import Composer from './Composer';
 import ResearchStatus from './ResearchStatus';
 import DesktopPrompt from './DesktopPrompt';
 import Presence from '../presence/Presence';
-import { stepProgressLabel } from '../state/stepProgress';
+import { activityLabel } from '../state/stepProgress';
 import { PresenceOrb } from '../presence/PresenceOrb';
 import { getGreeting } from '../lib/greeting';
 
@@ -117,13 +117,12 @@ export default function Conversation({ thread, busy, streaming, progress, presen
                 <MessageView key={m.id} message={m} onRetry={onRetry} onRetract={onRetract} />
               ))}
               {busy && !streaming && (
-                // The pulsing orb while Gaia works on her reply, with no sequenced thinking
-                // words. Only a multi-step plan adds its step line ("Step 2 of 3 - ..."): that
-                // is concrete, honest information about what she is doing right now. Progress
+                // The pulsing orb plus one line saying what Gaia is doing: the tool activity
+                // or plan step the server reports, and otherwise that she is thinking. Progress
                 // is a separate frame from the answer, so this row disappears the moment the
                 // reply itself starts streaming in.
-                <div className="thinking-row">
-                  <Presence state="thinking" size={36} label={progress ? stepProgressLabel(progress) : undefined} />
+                <div className="thinking-row" role="status">
+                  <Presence state="thinking" size={36} label={activityLabel(progress)} />
                 </div>
               )}
             </>

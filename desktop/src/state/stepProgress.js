@@ -1,3 +1,5 @@
+import { L } from '../lib/lexicon';
+
 /**
  * Plan progress → the words the thinking row shows while a multi-step plan
  * is still running (Gaia Server's Decision Engine composes plans; its
@@ -31,4 +33,32 @@ export function stepProgressLabel(progress) {
   }
   const activity = ACTIVITY[progress.type] || 'working';
   return `Step ${progress.index} of ${progress.total} - ${activity}...`;
+}
+
+// The live path has no plan: while a tool runs, Gaia Server sends a step frame
+// of `{ type: 'activity', activity }` instead. Only these kinds have words.
+const ACTIVITY_KEYS = {
+  web: 'activityWeb',
+  recall: 'activityRecall',
+  remember: 'activityRemember',
+  forget: 'activityForget',
+  conversation: 'activityConversation',
+  page: 'activityPage',
+  computer: 'activityComputer',
+  tool: 'activityTool',
+};
+
+/**
+ * The one line next to the pulsing orb: the tool activity or plan step that is
+ * running, and otherwise that Gaia is thinking. Never empty, and an activity
+ * this client does not know reads as thinking rather than as its raw name.
+ * @param {object|null} progress the running `step` payload, if any
+ * @returns {string}
+ */
+export function activityLabel(progress) {
+  if (progress?.type === 'activity') {
+    const known = Object.prototype.hasOwnProperty.call(ACTIVITY_KEYS, progress.activity);
+    return L[known ? ACTIVITY_KEYS[progress.activity] : 'activityThinking'];
+  }
+  return stepProgressLabel(progress) || L.activityThinking;
 }

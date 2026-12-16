@@ -538,3 +538,9 @@
 - Findings: De meting hierboven wees naar `GAIA_TTS_SEGMENT=on` als fix; Bo gaf akkoord om het aan te zetten.
 - Conclusions: Alleen de vlag, in de `.env` van gaia-api (blijft staan bij deploys), geen nieuwe default in code: dat is de terugweg waarvoor de schakelaar gemaakt is. Terugdraaien: regel op `off` en `docker compose up -d gaia-api`.
 - Actions: Contabo `/root/gaia/services/gaia-api/.env` (`GAIA_TTS_SEGMENT=on`), alleen container `gaia-api` opnieuw aangemaakt. validated: via de live `/speech/stream` drie antwoorden van 90-110 s (2x EN, 1x NL); spraak tot het einde tussen -20 en -28 dBFS zonder dalende lijn (het laatste venster bevat 0,3 s spraak en telt niet). Niet beluisterd door de agent.
+
+## 2026-12-16 (Tijdens een beurt tonen wat Gaia doet)
+
+- Findings: Terwijl Gaia werkte was alleen het pulserende bolletje te zien. De desktop had al een weergave voor `step`-frames en Rust geeft die payload ongewijzigd door, maar gaia-api verstuurt in het live pad (v3, directe generatie zonder plan) nooit een `step`-frame.
+- Conclusions: Geen nieuw frametype en geen Rust-wijziging. gaia-api stuurt per tool-aanroep `{ type: 'activity', activity, status }` over het bestaande `step`-frame, met alleen een soort (web, recall, computer, ...) en nooit een toolnaam of argument. De desktop bepaalt de woorden; zonder melding (of bij een onbekende soort) staat er "Gaia denkt na…", zodat de regel nooit leeg is en er geen technische naam kan verschijnen.
+- Actions: `desktop/src/state/stepProgress.js` (`activityLabel`) + tests, `desktop/src/conversation/Conversation.jsx` (regel naast het bolletje, `role="status"`), `desktop/src/lib/lexicon.js` (nl + en). Serverkant: Gaia-Cloud `services/gaia-api/src/generation/toolActivity.js`; validated (`npm test` 377 groen, `npm run build` ok; Rust niet geraakt).
