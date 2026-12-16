@@ -72,6 +72,30 @@ export function questionControl(item) {
   return { shape: shape === 'choice' ? 'open' : shape, options: [] };
 }
 
+/**
+ * What the statement was formed from: the last things said before it appeared,
+ * as the server found them. A match on time alone says "probably".
+ */
+function Basis({ basis }) {
+  const messages = Array.isArray(basis?.messages) ? basis.messages.filter((m) => m && m.text) : [];
+  if (messages.length === 0) return null;
+  const when = new Date(basis.at);
+  return (
+    <div className="cognition-basis">
+      <span className="cognition-evidence-label">
+        {basis.exact ? L.cognitionBasis : L.cognitionBasisProbable}
+        {!Number.isNaN(when.getTime()) &&
+          ` · ${when.toLocaleDateString([], { day: 'numeric', month: 'short' })}`}
+      </span>
+      {messages.map((message, i) => (
+        <p key={i} className={message.role === 'user' ? 'cognition-basis-user' : 'cognition-basis-gaia'}>
+          <span>{message.role === 'user' ? L.cognitionBasisYou : 'Gaia'}</span> {message.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export default function EpistemicReviewCard({ item, busy, onReject, onConfirm, onReopen, onAnswer }) {
   const [more, setMore] = useState(false);
   const [confirming, setConfirming] = useState(false); // macro: the second step
@@ -187,6 +211,7 @@ export default function EpistemicReviewCard({ item, busy, onReject, onConfirm, o
   return (
     <div className="cognition-item epistemic-card">
       <div className="cognition-statement">{item.statement}</div>
+      <Basis basis={item.basis} />
 
       {isConfirmed ? (
         <>

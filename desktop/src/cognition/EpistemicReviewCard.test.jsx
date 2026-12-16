@@ -219,6 +219,36 @@ describe('EpistemicReviewCard — macro friction as a second step', () => {
   });
 });
 
+describe('EpistemicReviewCard — what it was formed from', () => {
+  const basis = {
+    exact: false,
+    at: '2026-11-17T12:10:40.000Z',
+    messages: [
+      { role: 'assistant', text: 'I am listening.' },
+      { role: 'user', text: 'Turning around, hand you the day.' },
+    ],
+  };
+  const show = (item) =>
+    render(<EpistemicReviewCard item={{ id: 'b1', status: 'proposed', statement: 'What is it?', ...item }} />);
+
+  it('shows what was said, and says "probably" for a match on time', () => {
+    const { container } = show({ kind: 'open_question', basis });
+    expect(container.textContent).toContain('Turning around, hand you the day.');
+    expect(container.textContent).toContain('I am listening.');
+    expect(container.querySelector('.cognition-basis').textContent).toContain(L.cognitionBasisProbable);
+  });
+
+  it('drops the hedge when the server knows the conversation', () => {
+    const { container } = show({ kind: 'open_question', basis: { ...basis, exact: true } });
+    expect(container.querySelector('.cognition-basis').textContent).not.toContain(L.cognitionBasisProbable);
+  });
+
+  it('shows nothing when the server found nothing', () => {
+    const { container } = show({ kind: 'open_question' });
+    expect(container.querySelector('.cognition-basis')).toBeNull();
+  });
+});
+
 describe('EpistemicReviewCard — the rest', () => {
   it('locks Ja and Nee while busy', () => {
     renderCard({ item: item(), busy: true });

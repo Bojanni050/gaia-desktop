@@ -292,6 +292,17 @@ body {
   font-family: var(--sans); font-size: 0.7rem; text-transform: uppercase;
   letter-spacing: 0.03em; color: var(--text-faint);
 }
+.cognition-basis {
+  display: flex; flex-direction: column; gap: 3px;
+  padding-left: 10px; border-left: 2px solid var(--surface-3);
+  max-height: 9.5em; overflow-y: auto;
+}
+.cognition-basis p {
+  margin: 0; font-family: var(--serif); font-size: 0.8rem; line-height: 1.45;
+  color: var(--text-muted); overflow-wrap: anywhere;
+}
+.cognition-basis p.cognition-basis-gaia { color: var(--text-faint); }
+.cognition-basis p span { font-family: var(--sans); font-size: 0.7rem; color: var(--text-faint); margin-right: 4px; }
 .cognition-evidence-list {
   margin: 0; padding: 0 0 0 14px; display: flex; flex-direction: column; gap: 4px;
   list-style: none;
