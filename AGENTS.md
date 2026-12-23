@@ -30,6 +30,7 @@ overwrite the locked binary):
 
 - `build.cmd` — release exe only, fast (`--no-bundle`), no start.
 - `build.cmd installer` — full MSI/NSIS/updater bundle.
+- `build-installer.cmd` — MSI/NSIS; skips updater artifacts when there is no signing key.
 - `build-and-start.cmd` — exe build then start; `start.cmd` — start last build.
 
 There is **no** eslint, prettier, tsconfig or rustfmt/clippy config. Don't
