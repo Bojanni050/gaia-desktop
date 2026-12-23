@@ -100,6 +100,22 @@ export const presenceApi = {
 export const settingsApi = {
   get: () => invoke('settings_get'),
   save: (newSettings) => invoke('settings_save', { newSettings }),
+  /** Native save dialog, then Rust writes the file. False when cancelled. */
+  async exportFile(settings, includeSecrets) {
+    const path = await saveDialog({
+      defaultPath: 'gaia-desktop-settings.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (!path) return false;
+    await invoke('settings_export', { path, settings, includeSecrets });
+    return true;
+  },
+  /** Native open dialog; returns the settings for the form (nothing is saved), or null. */
+  async importFile(current) {
+    const path = await openDialog({ multiple: false, filters: [{ name: 'JSON', extensions: ['json'] }] });
+    if (!path) return null;
+    return invoke('settings_import', { path, current });
+  },
 };
 
 export const desktopApi = {

@@ -2,7 +2,7 @@
  * Greeting — part of the ongoing relationship, not a static label.
  * Ported from Gaia Web so the desktop opens the same way.
  */
-const NAME = 'Bo';
+export const NAME = 'Bo';
 
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];

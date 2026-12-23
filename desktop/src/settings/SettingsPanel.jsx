@@ -79,6 +79,8 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
   const [testState, setTestState] = useState({ loading: null, serverId: null, result: null, error: false });
   const [tab, setTab] = useState('general'); // general | tools
   const [mcpSel, setMcpSel] = useState(null); // selected MCP server id; null = the first one
+  const [includeSecrets, setIncludeSecrets] = useState(false);
+  const [transferState, setTransferState] = useState(null); // exported | imported | exportFailed | importFailed
 
   useEffect(() => {
     let active = true;
@@ -315,6 +317,36 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
       setTestState({ loading: null, serverId: server.id, result: null, error: true });
     }
   };
+
+  const exportSettings = async () => {
+    setTransferState(null);
+    try {
+      if (await settingsApi.exportFile(settings, includeSecrets)) setTransferState('exported');
+    } catch (_) {
+      setTransferState('exportFailed');
+    }
+  };
+  // Fills the form only: the person reads it over and saves (or closes to discard).
+  const importSettings = async () => {
+    setTransferState(null);
+    try {
+      const imported = await settingsApi.importFile(settings);
+      if (!imported) return;
+      setSettings(withDesktopCommander(imported));
+      setMcpSel(null);
+      setTestState({ loading: null, serverId: null, result: null, error: false });
+      setToolsState({ loading: null, result: null, error: null });
+      setTransferState('imported');
+    } catch (_) {
+      setTransferState('importFailed');
+    }
+  };
+  const transferMessage = {
+    exported: L.settingsExported,
+    imported: L.settingsImported,
+    exportFailed: L.settingsExportFailed,
+    importFailed: L.settingsImportFailed,
+  }[transferState];
 
   const save = async () => {
     if (saveState === 'saving') return;
@@ -606,6 +638,20 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
                 />
                 <span>{L.settingsMuted}</span>
               </label>
+            </section>
+
+            <section>
+              <h3>{L.settingsTransfer}</h3>
+              <p className="capability-line">{L.settingsTransferHint}</p>
+              <label className="field field-toggle">
+                <input type="checkbox" checked={includeSecrets} onChange={(e) => setIncludeSecrets(e.target.checked)} />
+                <span>{L.settingsTransferSecrets}</span>
+              </label>
+              <div className="field-row">
+                <button type="button" onClick={exportSettings}>{L.settingsExport}</button>
+                <button type="button" onClick={importSettings}>{L.settingsImport}</button>
+              </div>
+              {transferMessage && <p className="capability-line" role="status">{transferMessage}</p>}
             </section>
           </div>
 

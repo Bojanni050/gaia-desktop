@@ -15,6 +15,7 @@ import { useServerStatus } from './state/useServerStatus';
 import { useDesktopActions } from './state/useDesktopActions';
 import { useVoiceSession } from './state/useVoiceSession';
 import { setSpeechGain } from './lib/speech';
+import { weeklyCheckIn } from './lib/weeklyCheckIn';
 import { L } from './lib/lexicon';
 
 /**
@@ -100,6 +101,16 @@ export default function App() {
     // flows back through useServerStatus via the server://status event.
     serverApi.testConnection().catch(() => {});
   }, []);
+
+  // Now and then, at most once a week, Gaia starts the conversation herself. Once per launch
+  // (the ref outlives StrictMode's double effects, so the dice are thrown once).
+  const checkedInRef = useRef(false);
+  useEffect(() => {
+    if (checkedInRef.current) return;
+    checkedInRef.current = true;
+    const line = weeklyCheckIn();
+    if (line) conversation.openWith(line);
+  }, [conversation.openWith]);
 
   // Startup offline pop: latch the first resolved status after
   // 'connecting'. If it is anything but online, fade in a notice

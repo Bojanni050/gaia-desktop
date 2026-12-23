@@ -54,6 +54,18 @@ export function useConversation(server, desktop) {
   }, []);
 
   /**
+   * Gaia speaks first: a new conversation that opens with her line. It is ordinary history, so
+   * the reply goes to Gaia Cloud together with what she asked. Never takes over a conversation
+   * that is already on screen.
+   */
+  const openWith = useCallback((content) => {
+    const id = localId();
+    const message = { id: localId(), role: 'assistant', content, createdAt: new Date().toISOString() };
+    setThreads((prev) => [{ id, title: null, messages: [message] }, ...prev]);
+    setActiveId((current) => current ?? id);
+  }, []);
+
+  /**
    * Loads a conversation the History panel fetched from Gaia Cloud
    * (historyApi.get) into the active thread list, keyed by the same id
    * the server already knows it by — so continuing the conversation from
@@ -445,7 +457,7 @@ export function useConversation(server, desktop) {
 
   return {
     threads, active, activeId, busy, streaming, progress,
-    newThread, openThread, deleteThread, hydrateThread,
+    newThread, openThread, openWith, deleteThread, hydrateThread,
     send, retry, retryLast, undoLast, cancel,
   };
 }

@@ -7,6 +7,7 @@
 mod dotenv;
 mod secrets;
 mod store;
+pub mod transfer;
 
 use std::sync::RwLock;
 

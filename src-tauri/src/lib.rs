@@ -279,6 +279,8 @@ pub fn run() {
             // settings
             settings::settings_get,
             settings::settings_save,
+            settings::transfer::settings_export,
+            settings::transfer::settings_import,
             // mcp — local tool servers, technical capability only
             mcp::mcp_list_tools,
             mcp::mcp_test_server,
