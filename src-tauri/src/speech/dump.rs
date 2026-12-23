@@ -9,6 +9,8 @@
 //!   complete clip), i.e. what the provider produced;
 //! - `<stamp>-played.wav`: the mono samples handed to the player after decoding/averaging, i.e. what
 //!   the desktop itself played;
+//! - `<stamp>-provider.wav` (+ `.json`): what the voice provider itself sent, before Gaia Server
+//!   converted and evened it out. Only for a streamed Mistral reply that was heard to the end;
 //! - `<stamp>-meta.json`: the reply text, language, rate, channels and sizes, to tell recordings
 //!   apart.
 //!
@@ -49,6 +51,25 @@ impl SpeechDump {
             text: text.to_string(),
             language,
         })
+    }
+
+    /// Names this reply towards the server, for its raw provider audio.
+    pub(crate) fn id(&self) -> &str {
+        &self.stem
+    }
+
+    /// The provider's audio as it arrived: 32-bit float samples, behind a header so it plays.
+    pub(crate) fn write_raw(&self, audio: &[u8], sample_rate: u32, channels: u16, segments: &str) {
+        let path = self.dir.join(format!("{}-provider.wav", self.stem));
+        self.write_bytes(&path, &wav_from_float(audio, sample_rate, channels));
+        let note = serde_json::json!({
+            "format": "f32le",
+            "sample_rate": sample_rate,
+            "channels": channels,
+            "segment_bytes": segments,
+        });
+        let note_path = self.dir.join(format!("{}-provider.json", self.stem));
+        self.write_bytes(&note_path, &serde_json::to_vec_pretty(&note).unwrap_or_default());
     }
 
     /// A complete clip as the server sent it (wav, mp3, …).
@@ -149,6 +170,13 @@ fn wav_from_pcm16(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
     wav_bytes(pcm, sample_rate, channels, 16)
 }
 
+/// The same around 32-bit float samples; the bytes themselves are not touched.
+fn wav_from_float(data: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
+    let mut wav = wav_bytes(data, sample_rate, channels.max(1), 32);
+    wav[20] = 3; // IEEE float instead of integer PCM
+    wav
+}
+
 fn wav_bytes(data: &[u8], sample_rate: u32, channels: u16, bits: u16) -> Vec<u8> {
     let block_align = channels * bits / 8;
     let byte_rate = sample_rate * block_align as u32;
@@ -182,6 +210,15 @@ mod tests {
         assert!(dump_dir("false").is_none());
         assert_eq!(dump_dir("1"), Some(std::env::temp_dir().join("gaia-speech-dump")));
         assert_eq!(dump_dir(" C:\\gaia-audio "), Some(PathBuf::from("C:\\gaia-audio")));
+    }
+
+    #[test]
+    fn provider_audio_keeps_its_bytes_behind_a_float_header() {
+        let raw = 0.25f32.to_le_bytes();
+        let wav = wav_from_float(&raw, 24_000, 1);
+        assert_eq!(u16::from_le_bytes([wav[20], wav[21]]), 3, "float");
+        assert_eq!(u16::from_le_bytes([wav[34], wav[35]]), 32);
+        assert_eq!(&wav[44..], &raw);
     }
 
     #[test]

@@ -38,11 +38,16 @@ pub async fn request_speech(
     link: &ServerLink,
     text: &str,
     language: Option<&str>,
+    raw_id: Option<&str>,
 ) -> Result<SpeechResponse, DesktopError> {
     let base = base_url(link)?;
     let client = reqwest::Client::new();
-    let request = authorize(client.post(format!("{base}/speech/stream")), link)
+    let mut request = authorize(client.post(format!("{base}/speech/stream")), link)
         .json(&speech_body(text, language));
+    // Dumping: ask the server to also hold on to what the provider sent for this reply.
+    if let Some(id) = raw_id {
+        request = request.header("x-gaia-speech-raw", id);
+    }
 
     let response = request
         .send()
@@ -72,6 +77,30 @@ pub async fn request_speech(
             .unwrap_or(DEFAULT_CHANNELS),
         response,
     }))
+}
+
+/// The provider's own audio of the reply asked for with `raw_id`, and the byte count of each
+/// segment it was synthesized in. Fails for a server or voice that does not offer it.
+pub async fn fetch_raw(link: &ServerLink, raw_id: &str) -> Result<(Vec<u8>, String), DesktopError> {
+    let base = base_url(link)?;
+    let response = authorize(reqwest::Client::new().get(format!("{base}/speech/raw/{raw_id}")), link)
+        .send()
+        .await
+        .map_err(|e| DesktopError::Message(format!("speech request failed: {e}")))?;
+    if !response.status().is_success() {
+        return Err(error_for_status(response).await);
+    }
+    let segments = response
+        .headers()
+        .get("x-gaia-segments")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| DesktopError::Message(format!("could not read audio response: {e}")))?;
+    Ok((bytes.to_vec(), segments))
 }
 
 /// The response's own Content-Type (`""` when it sent none).

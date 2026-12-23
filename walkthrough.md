@@ -563,3 +563,9 @@
 - Findings: `token_round_trips_through_the_real_store` schreef en wiste onder de naam van het echte servertoken; `cargo test` op een werkmachine gooide dat token dus weg.
 - Conclusions: De test houdt de echte opslag (daar is hij voor), maar onder een eigen account. Daarmee is het open punt hierboven gesloten.
 - Actions: `src-tauri/src/settings/secrets.rs`; validated (`cargo test --lib settings::` 25 groen).
+
+## 2026-12-23 (Speech-dump met de stem zoals de provider haar stuurt)
+
+- Findings: `-source.wav` is al door Gaia Server bewerkt, dus niet wat Mistral levert.
+- Conclusions: De dump vraagt de server om de ruwe audio van dezelfde aanvraag en bewaart die als `<stamp>-provider.wav` (32-bit float) met `-provider.json`. Alleen bij een tot het eind gehoord, gestreamd antwoord.
+- Actions: `src-tauri/src/speech/{mod.rs,stream.rs,dump.rs}`; validated (`cargo test --lib speech` 51 groen). Niet tegen de server geprobeerd.

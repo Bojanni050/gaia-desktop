@@ -148,7 +148,8 @@ pub async fn speech_play(
     // Opt-in (`GAIA_SPEECH_DUMP`) capture of the reply, so a level problem can be traced to the
     // provider or to this app instead of guessed at.
     let dump = dump::SpeechDump::from_env(&text, language.as_deref());
-    match stream::request_speech(&link, &text, language.as_deref()).await? {
+    let raw_id = dump.as_ref().map(|dump| dump.id().to_string());
+    match stream::request_speech(&link, &text, language.as_deref(), raw_id.as_deref()).await? {
         SpeechResponse::Clip(speech) => {
             if !playback.is_current(epoch) {
                 return Ok(PlayOutcome::Stopped);
@@ -162,7 +163,7 @@ pub async fn speech_play(
             if !playback.is_current(epoch) {
                 return Ok(PlayOutcome::Stopped);
             }
-            play_stream(&playback, epoch, speech, dump.as_ref()).await
+            play_stream(&link, &playback, epoch, speech, dump.as_ref()).await
         }
     }
 }
@@ -171,6 +172,7 @@ pub async fn speech_play(
 /// hands it to the player chunk by chunk. Resolves when the reply ends, is stopped, or the stream
 /// breaks.
 async fn play_stream(
+    link: &ServerLink,
     playback: &PlaybackEngine,
     epoch: u64,
     speech: SpeechStream,
@@ -221,6 +223,13 @@ async fn play_stream(
         handle.push(samples);
     }
     handle.finish();
+    // The reply is complete on the server now, and a newer one has not replaced it there yet.
+    if let Some(dump) = dump {
+        match stream::fetch_raw(link, dump.id()).await {
+            Ok((bytes, segments)) => dump.write_raw(&bytes, rate, channels, &segments),
+            Err(e) => eprintln!("gaia speech dump: no raw provider audio: {e}"),
+        }
+    }
     let outcome = handle.wait().await;
     write_dump(dump, &source, &played, rate, channels, &format!("{outcome:?}"));
     Ok(outcome)
