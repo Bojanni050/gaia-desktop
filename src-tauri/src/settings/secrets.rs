@@ -13,7 +13,11 @@ const ACCOUNT: &str = "server-auth-token";
 
 /// Store (or, for `None`/empty, delete) the server auth token.
 pub fn store_token(token: Option<&str>) -> Result<(), keyring::Error> {
-    let entry = Entry::new(SERVICE, ACCOUNT)?;
+    store_in(ACCOUNT, token)
+}
+
+fn store_in(account: &str, token: Option<&str>) -> Result<(), keyring::Error> {
+    let entry = Entry::new(SERVICE, account)?;
     match token.map(str::trim).filter(|t| !t.is_empty()) {
         Some(token) => entry.set_password(token),
         None => match entry.get_password() {
@@ -27,7 +31,11 @@ pub fn store_token(token: Option<&str>) -> Result<(), keyring::Error> {
 /// Load the stored token, if any. `None` when nothing is stored or the
 /// keyring is unavailable — callers treat that as "no token configured".
 pub fn load_token() -> Option<String> {
-    let entry = Entry::new(SERVICE, ACCOUNT).ok()?;
+    load_from(ACCOUNT)
+}
+
+fn load_from(account: &str) -> Option<String> {
+    let entry = Entry::new(SERVICE, account).ok()?;
     entry.get_password().ok()
 }
 
@@ -39,11 +47,15 @@ mod tests {
     /// feature, `set_password` "succeeds" while storing nothing, which once
     /// silently destroyed the only copy of the token. A real store must
     /// round-trip.
+    ///
+    /// It has its own account name: the person's real token lives in the same store, and a test
+    /// that wrote there would wipe it.
     #[test]
     fn token_round_trips_through_the_real_store() {
-        store_token(Some("round-trip-probe")).expect("store must succeed");
-        assert_eq!(load_token().as_deref(), Some("round-trip-probe"));
-        store_token(None).expect("delete must succeed");
-        assert_eq!(load_token(), None);
+        const PROBE: &str = "server-auth-token-test-probe";
+        store_in(PROBE, Some("round-trip-probe")).expect("store must succeed");
+        assert_eq!(load_from(PROBE).as_deref(), Some("round-trip-probe"));
+        store_in(PROBE, None).expect("delete must succeed");
+        assert_eq!(load_from(PROBE), None);
     }
 }

@@ -557,3 +557,9 @@
 - Conclusions: Export laat tokens, headerwaarden en URL-query's weg tenzij je ze aanvinkt; opdrachtargumenten gaan altijd mee. Import vult alleen het formulier, pas Bewaren voert iets uit, en bestaande geheimen gaan alleen mee naar dezelfde bestemming. Voor de vraag kiest Gaia een willekeurig moment 1 tot 3 weken vooruit (een kans per start zou bij vaak openen wekelijks worden).
 - Actions: `src-tauri/src/settings/transfer.rs` (nieuw), `src-tauri/src/settings/mod.rs`, `src-tauri/src/lib.rs`, `desktop/src/server/api.js`, `desktop/src/settings/SettingsPanel.jsx`, `desktop/src/lib/lexicon.js`, `desktop/src/lib/weeklyCheckIn.js` + test (nieuw), `desktop/src/lib/greeting.js`, `desktop/src/state/useConversation.js`, `desktop/src/App.jsx`; validated (`npm test` 381 groen, `npm run build` ok, `cargo test --lib` 226 groen met de keyring-test overgeslagen). Niet in de app zelf aangeklikt.
 - Open punt: `token_round_trips_through_the_real_store` gebruikt de echte keyring-naam en wist het servertoken van wie de tests draait.
+
+## 2026-12-23 (Keyring-test raakt het echte token niet meer)
+
+- Findings: `token_round_trips_through_the_real_store` schreef en wiste onder de naam van het echte servertoken; `cargo test` op een werkmachine gooide dat token dus weg.
+- Conclusions: De test houdt de echte opslag (daar is hij voor), maar onder een eigen account. Daarmee is het open punt hierboven gesloten.
+- Actions: `src-tauri/src/settings/secrets.rs`; validated (`cargo test --lib settings::` 25 groen).
