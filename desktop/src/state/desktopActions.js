@@ -25,6 +25,8 @@ import { DESKTOP_COMMANDER_ID } from '../settings/desktopCommander.js';
 
 /** What the server's own cap is; we clip first so we never send more than it keeps. */
 export const MAX_OUTPUT_CHARS = 8000;
+// The server's ceilings for MCP tools (`desktopBroker`), so neither side cuts first.
+export const MAX_MCP_OUTPUT_CHARS = 32000;
 
 const TERMINAL = new Set(['denied', 'expired', 'completed', 'failed']);
 const KNOWN_SKILLS = new Set(['file-read', 'file-search', 'file-write', 'run-command', 'open-url', 'mcp']);
@@ -32,8 +34,8 @@ const KNOWN_SKILLS = new Set(['file-read', 'file-search', 'file-write', 'run-com
 // How much of the person's MCP servers we hand the server per turn. The server caps again; these
 // keep one talkative server from turning every turn's prompt into a catalogue.
 const MAX_MCP_TOOLS = 25;
-const MAX_MCP_DESCRIPTION = 400;
-const MAX_MCP_SCHEMA_CHARS = 6000;
+const MAX_MCP_DESCRIPTION = 2000;
+const MAX_MCP_SCHEMA_CHARS = 12000;
 
 // How long an availability probe is trusted, so a turn does not start Desktop
 // Commander every time. A failure is remembered for a shorter while.
@@ -366,8 +368,8 @@ export function createDesktopActions({
   };
   const postDecision = (id, approved) =>
     send(`desktop/actions/${encodeURIComponent(id)}/decision`, { approved });
-  const postResult = (id, ok, output) =>
-    send(`desktop/actions/${encodeURIComponent(id)}/result`, { ok, output: truncateOutput(output) });
+  const postResult = (id, ok, output, max) =>
+    send(`desktop/actions/${encodeURIComponent(id)}/result`, { ok, output: truncateOutput(output, max) });
 
   const dropPrompt = (id) => {
     if (prompts.delete(id)) publish();
@@ -384,7 +386,8 @@ export function createDesktopActions({
       phase.set(id, 'done');
       // Interrupted, expired or abandoned meanwhile: the server no longer waits for this.
       if (run.aborted || myGeneration !== generation) return;
-      await postResult(id, ok, output);
+      const max = action.skill === 'mcp' ? MAX_MCP_OUTPUT_CHARS : MAX_OUTPUT_CHARS;
+      await postResult(id, ok, output, max);
     };
 
     let settings;

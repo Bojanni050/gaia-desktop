@@ -544,3 +544,9 @@
 - Findings: Terwijl Gaia werkte was alleen het pulserende bolletje te zien. De desktop had al een weergave voor `step`-frames en Rust geeft die payload ongewijzigd door, maar gaia-api verstuurt in het live pad (v3, directe generatie zonder plan) nooit een `step`-frame.
 - Conclusions: Geen nieuw frametype en geen Rust-wijziging. gaia-api stuurt per tool-aanroep `{ type: 'activity', activity, status }` over het bestaande `step`-frame, met alleen een soort (web, recall, computer, ...) en nooit een toolnaam of argument. De desktop bepaalt de woorden; zonder melding (of bij een onbekende soort) staat er "Gaia denkt na…", zodat de regel nooit leeg is en er geen technische naam kan verschijnen.
 - Actions: `desktop/src/state/stepProgress.js` (`activityLabel`) + tests, `desktop/src/conversation/Conversation.jsx` (regel naast het bolletje, `role="status"`), `desktop/src/lib/lexicon.js` (nl + en). Serverkant: Gaia-Cloud `services/gaia-api/src/generation/toolActivity.js`; validated (`npm test` 377 groen, `npm run build` ok; Rust niet geraakt).
+
+## 2026-12-23 (Ruimere limieten voor MCP-tools)
+
+- Findings: De desktop kapte MCP-resultaten, beschrijvingen en schema's zelf al af, vóór gaia-api ze zag.
+- Conclusions: Dezelfde grenzen als de server: resultaat 32.000, beschrijving 2000, schema 12.000. Desktop-skills houden 8000.
+- Actions: `desktop/src/state/desktopActions.js`, `desktop/src/state/desktopActions.test.js`; validated (`npm test` 378 groen). Geldt pas na een nieuwe build van de desktop.

@@ -13,6 +13,7 @@ import {
   openableUrl,
   createDesktopActions,
   MAX_OUTPUT_CHARS,
+  MAX_MCP_OUTPUT_CHARS,
 } from './desktopActions';
 import { buildStreamTurnBody } from './contract';
 
@@ -664,6 +665,20 @@ describe('the person\'s own MCP servers', () => {
     }));
     expect(controller.getSnapshot().prompts).toEqual([]);
     expect(posts()).toEqual([[`desktop/actions/m1/decision`, { approved: false }]]);
+  });
+
+  it("gives an MCP result more room than a desktop skill", async () => {
+    const callTool = vi.fn(async () => ({ content: [{ type: 'text', text: 'x'.repeat(50000) }] }));
+    const { controller, posts } = setup({ mcp: SERVERS, callTool });
+    await controller.handleFrame(frame({
+      id: 'm1',
+      skill: 'mcp',
+      policy: 'auto',
+      status: 'approved',
+      input: { serverId: 'cortex', server: 'CortexIQ', tool: 'recall', arguments: {} },
+    }));
+    const result = posts().find(([path]) => path.endsWith('/result'));
+    expect(result[1].output.length).toBe(MAX_MCP_OUTPUT_CHARS + 1);
   });
 
   it('does not blame Desktop Commander when an MCP server drops away', async () => {
