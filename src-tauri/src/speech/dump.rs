@@ -9,7 +9,7 @@
 //!   complete clip), i.e. what the provider produced;
 //! - `<stamp>-played.wav`: the mono samples handed to the player after decoding/averaging, i.e. what
 //!   the desktop itself played;
-//! - `<stamp>-provider.wav` (+ `.json`): what the voice provider itself sent, before Gaia Server
+//! - `<stamp>-provider-<n>.wav` (+ `-provider.json`): what the voice provider itself sent, before Gaia Server
 //!   converted and evened it out. Only for a streamed Mistral reply that was heard to the end;
 //! - `<stamp>-meta.json`: the reply text, language, rate, channels and sizes, to tell recordings
 //!   apart.
@@ -60,8 +60,12 @@ impl SpeechDump {
 
     /// The provider's audio as it arrived: 32-bit float samples, behind a header so it plays.
     pub(crate) fn write_raw(&self, audio: &[u8], sample_rate: u32, channels: u16, segments: &str) {
-        let path = self.dir.join(format!("{}-provider.wav", self.stem));
-        self.write_bytes(&path, &wav_from_float(audio, sample_rate, channels));
+        // One file per segment: the provider sends them separately, and joining them here would
+        // run paragraphs into each other without the pause the server puts between them.
+        for (index, part) in split_segments(audio, segments).into_iter().enumerate() {
+            let path = self.dir.join(format!("{}-provider-{}.wav", self.stem, index + 1));
+            self.write_bytes(&path, &wav_from_float(part, sample_rate, channels));
+        }
         let note = serde_json::json!({
             "format": "f32le",
             "sample_rate": sample_rate,
@@ -170,6 +174,21 @@ fn wav_from_pcm16(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
     wav_bytes(pcm, sample_rate, channels, 16)
 }
 
+/// The audio cut at the byte counts in `sizes` ("10,20"). Anything the counts do not account for
+/// stays with the last part, so no byte is lost when they are missing or wrong.
+fn split_segments<'a>(audio: &'a [u8], sizes: &str) -> Vec<&'a [u8]> {
+    let mut parts = Vec::new();
+    let mut rest = audio;
+    let sizes: Vec<usize> = sizes.split(',').filter_map(|size| size.trim().parse().ok()).collect();
+    for size in sizes.iter().take(sizes.len().saturating_sub(1)) {
+        let (part, after) = rest.split_at((*size).min(rest.len()));
+        parts.push(part);
+        rest = after;
+    }
+    parts.push(rest);
+    parts
+}
+
 /// The same around 32-bit float samples; the bytes themselves are not touched.
 fn wav_from_float(data: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
     let mut wav = wav_bytes(data, sample_rate, channels.max(1), 32);
@@ -219,6 +238,14 @@ mod tests {
         assert_eq!(u16::from_le_bytes([wav[20], wav[21]]), 3, "float");
         assert_eq!(u16::from_le_bytes([wav[34], wav[35]]), 32);
         assert_eq!(&wav[44..], &raw);
+    }
+
+    #[test]
+    fn provider_audio_is_cut_back_into_its_segments() {
+        let audio = [1u8, 2, 3, 4, 5, 6];
+        assert_eq!(split_segments(&audio, "2,4"), [&audio[..2], &audio[2..]]);
+        assert_eq!(split_segments(&audio, ""), [&audio[..]]);
+        assert_eq!(split_segments(&audio, "9,1"), [&audio[..], &audio[6..]]);
     }
 
     #[test]

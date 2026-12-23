@@ -569,3 +569,9 @@
 - Findings: `-source.wav` is al door Gaia Server bewerkt, dus niet wat Mistral levert.
 - Conclusions: De dump vraagt de server om de ruwe audio van dezelfde aanvraag en bewaart die als `<stamp>-provider.wav` (32-bit float) met `-provider.json`. Alleen bij een tot het eind gehoord, gestreamd antwoord.
 - Actions: `src-tauri/src/speech/{mod.rs,stream.rs,dump.rs}`; validated (`cargo test --lib speech` 51 groen). Niet tegen de server geprobeerd.
+
+## 2026-12-23 (Provider-audio per deel)
+
+- Findings: De aan elkaar geplakte provider-audio klonk geknipt: de alinea's liepen zonder pauze in elkaar over.
+- Conclusions: Eén bestand per deel, zoals de provider ze stuurt.
+- Actions: `src-tauri/src/speech/dump.rs`; validated (`cargo test --lib speech` 52 groen).
