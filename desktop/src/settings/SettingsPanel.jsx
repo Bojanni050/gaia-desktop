@@ -14,6 +14,7 @@ import { useVoiceStatus } from '../state/useVoiceStatus';
 import { useWakeWord } from '../state/useWakeWord';
 import WakeEnrollment from './WakeEnrollment';
 import { L } from '../lib/lexicon';
+import { mcpTestReason } from '../lib/mcpError';
 
 /**
  * Where a gate level sits on the meter: 0..100 across -60..0 dBFS. A linear bar would barely move for a
@@ -313,8 +314,13 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
       );
       if (result.name && !(server.name || '').trim()) patchMcpServer(index, { name: result.name });
       setTestState({ loading: null, serverId: server.id, result, error: false });
-    } catch (_) {
-      setTestState({ loading: null, serverId: server.id, result: null, error: true });
+    } catch (error) {
+      setTestState({
+        loading: null,
+        serverId: server.id,
+        result: null,
+        error: mcpTestReason(error, L.settingsMcpTestCauses),
+      });
     }
   };
 
@@ -464,7 +470,10 @@ export default function SettingsPanel({ onClose, quiet, onQuietChange, listenSta
               </span>
             )}
             {testState.serverId === server.id && testState.error && (
-              <span className="capability-line">{L.settingsMcpTestFailed}</span>
+              <span className="capability-line" role="alert">
+                {`${L.settingsMcpTestFailed}: ${testState.error.cause || testState.error.detail}`}
+                {testState.error.cause && <small> ({testState.error.detail})</small>}
+              </span>
             )}
             <button onClick={() => showTools(server.id)} disabled={!server.id || toolsState.loading === server.id}>
               {toolsState.loading === server.id ? L.settingsMcpToolsLoading : L.settingsMcpTools}

@@ -201,7 +201,7 @@ impl HttpClient {
             .json(frame)
             .send()
             .await
-            .map_err(|e| McpError::Transport(e.to_string()))?;
+            .map_err(|e| McpError::Transport(with_causes(&e)))?;
 
         let status = response.status();
         if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
@@ -215,6 +215,19 @@ impl HttpClient {
         }
         Ok(response)
     }
+}
+
+/// reqwest's own message stops at "error sending request"; the reason (DNS,
+/// refused, certificate) sits in the source chain.
+fn with_causes(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
 }
 
 /// Read one reply: a plain JSON body, or an SSE stream carrying the matching

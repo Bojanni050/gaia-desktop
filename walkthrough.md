@@ -575,3 +575,9 @@
 - Findings: De aan elkaar geplakte provider-audio klonk geknipt: de alinea's liepen zonder pauze in elkaar over.
 - Conclusions: Eén bestand per deel, zoals de provider ze stuurt.
 - Actions: `src-tauri/src/speech/dump.rs`; validated (`cargo test --lib speech` 52 groen).
+
+## 2026-12-24 (MCP-test zegt wat er fout is)
+
+- Findings: De test van een MCP-server toonde bij elke fout dezelfde zin; de echte oorzaak werd in `testServer` weggegooid. Concreet geval: de headerregel stond als `Authorization = "Bearer …"` (config-bestandsvorm) in plaats van `Authorization: Bearer …`. Netwerkfouten zeiden bovendien alleen "error sending request", zonder reden.
+- Conclusions: De shell geeft al een foutmelding terug zonder headerwaarden; de UI herkent de bekende oorzaken en zet er de ruwe melding achter. Bewust technischer dan de regel "rustige zinnen zonder HTTP-codes", omdat dit een instellingenscherm is en Bo erom vroeg.
+- Actions: `desktop/src/lib/mcpError.js` (+test) nieuw; `SettingsPanel.jsx` toont oorzaak en detail; `lexicon.js` (nl+en) `settingsMcpTestCauses`; `mcp/http.rs` voegt de oorzaakketen van reqwest toe. Vitest 384/384, vite build en `cargo test --lib mcp` 18/18 groen. Niet visueel in de app geverifieerd; validated.
